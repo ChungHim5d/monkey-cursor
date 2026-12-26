@@ -1,0 +1,49 @@
+# Monkey Cursor: notes for agents
+
+The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, with no libraries and no build step.
+
+## Where files go
+- Top level: only `index.html`, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.gitignore`.
+- `docs/`: the plan, the pose sheet and other notes. `tests/`: checks.
+- Stage 2 only: the desktop app's code goes in its own folder, not at the top level.
+- No copies like `index-v2.html`. Git keeps the old versions.
+
+## Status: DESIGN STAGE
+- The owner is still designing. Do not call the coder and do not start the desktop app.
+- `docs/PLAN.md` lists the moves still to design, their order and their status. Keep it up to date.
+- Only design work is allowed: his look, poses and movements, in `index.html`. The designer does it, one change at a time, and the owner approves each one.
+- After each approved change, add it to the approved list below.
+- This stage ends only when the owner says "design finalised". Approving one change, or liking something, does not end it. Then delete this section.
+
+## Design the owner has approved. Do not change it unasked
+- Simple, flat, rounded cartoon. Not pixel art, not realistic, no outline around him.
+- Punch: grey-brown fur, peach face, dot eyes, two small ears half covered by fur.
+- The toy: an orange orangutan, bigger than Punch when stretched out. It never leaves him.
+- No heart. (An earlier version had one and it was removed.)
+- Three walks, all kept: drag (toy pulled along the ground behind him), carry (toy held level across his body), hug.
+- Sleep: the toy lies flat on the ground as a pillow; he sits curled against it with his head resting on it. Nothing may look like it is floating.
+- File drag: one hand on the file, the other dragging the toy. He never turns his back while holding a file.
+
+## Originality
+- The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.
+- Do not trace photos of Punch or copy the shop design of his real toy. Do not suggest the zoo endorses this.
+
+## How the code works
+- He is a 3D skeleton drawn flat. Points are [x = his side, y = up, z = the way he faces]. `view()` turns them for the screen.
+- `parts` collects every shape with a depth, then draws far to near. The last argument of `bone`, `boneAt`, `ball` and `ballAt` nudges that depth.
+- `update(dt)` moves the state. `draw()` paints one frame. Keep them separate.
+- `pet.drag`, `pet.carry`, `pet.rest` and `pet.hold` run from 0 to 1 and blend the poses. In `draw()`, `both(hug, drag, carry, pillow)` gives each point of the toy its place in all four.
+- `SPOT` is the click point relative to his feet. The pointer, his tapping paw and a held file all meet there, so keep it exact.
+- `mood()` picks the status text and has a self-check that runs on load.
+- Opening `index.html#film` stops the animation loop, so tests can step frames with `update()` and `draw()`.
+
+## Before calling a change done
+1. Run `python tests/check.py`.
+2. Look at `docs/poses.png`. The usual bug is clipping: a hand or arm drawn in front when it should be behind. Check all eight directions, not just one.
+
+## Goal: desktop app
+- He should replace the pointer across the whole desktop, on both Windows and Mac.
+- Reuse `update()` and `draw()` as they are. Only the input and the window around them should be new.
+- Needs a see-through, always-on-top window that lets clicks pass through, and the global mouse position and buttons.
+- Must have: a quick way to quit, and the normal pointer always restored on exit or crash.
+- Not decided yet: which app framework to use, and how to tell a real file drag from any other drag.

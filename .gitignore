@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+.venv/
+
+# App builds and packages (Stage 2)
+node_modules/
+dist/
+target/
+
+# System and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Secrets
+.env
