@@ -87,6 +87,7 @@ def touch(browser):
         page.wait_for_timeout(14)
     send("touchEnd")
     near(page, fx + 120, fy + 150)
+    page.wait_for_timeout(400)   # Chromium can swallow the click of a tap right after a drag
     for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("tap", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
@@ -121,17 +122,22 @@ def poses(browser):
     step("idle = 5", 180)
     keep("sleep")
     step("idle = 0", 60)
-    step("startDizzy()", 20)
-    keep("dizzy wobble")
-    for name, dx, dy in DIRS:   # the one spin passes every direction
-        yaw = page.evaluate(f"Math.atan2({dx}, {dy})")
-        step(f"startDizzy(); while (pet.dizzy < SPIN || Math.abs(wrap(pet.yaw - {yaw})) > .12) {{ update(1 / 240); if (pet.dizzy > SIT) throw Error('never faced {name}'); }}", 0)
-        keep(f"dizzy spin {name}")
-    step("while (pet.dizzy < SIT + .2) update(1 / 60)", 0)
-    keep("dizzy thud")
-    step("", 30)
-    keep("dizzy sit")
+    for name, dx, dy in DIRS:   # he hugs the toy, spins three times, ends facing you, then never turns again
+        step(f"pet.dizzy = 9; goal.x = pet.x + {dx * 2000}; goal.y = pet.y + {dy * 2000}", 64)
+        step("startDizzy()", 14)
+        keep(f"dizzy from {name}")
+        page.evaluate("startDizzy()")
+        assert page.evaluate("() => { while (pet.dizzy < -.9) update(1 / 60); return pet.drag + pet.carry; }") == 0, f"toy not hugged in the turn from {name}"
+        page.evaluate("startDizzy()")
+        turned, after = page.evaluate("() => { const sum = [0, 0]; while (pet.dizzy < DAZED) { const y = pet.yaw, i = +(pet.dizzy >= 0); update(1 / 60); sum[i] += Math.abs(wrap(pet.yaw - y)); } return sum; }")
+        assert 18.5 < turned < 22.3 and after < .1, f"dizzy from {name} turned {turned:.1f}, then {after:.1f} radians"
+        assert page.evaluate("pet.rest") > .9, "he did not fall onto the toy"
     step("", 60)
+    step("startDizzy()", 0)
+    for name, at in [("spin", -.6), ("drop 1", -.2), ("drop 2", -.12), ("drop 3", -.04), ("sway", .3), ("sway back", .6), ("knees go", .85), ("plop", 1.25), ("falls", 1.4), ("lands on the toy", 1.6), ("stars", 2.2)]:
+        step(f"while (pet.dizzy < {at}) update(1 / 60)", 0)
+        keep(f"dizzy {name}")
+    step("", 70)
     keep("after dizzy")
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")

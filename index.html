@@ -65,9 +65,10 @@ const ground = ([x, y, z]) => [x, y * cos(PITCH) - z * sin(PITCH), z * cos(PITCH
 let parts;
 const part = (d, fn) => parts.push([d, fn]);
 function disc(q, r, col) { g.fillStyle = col; g.beginPath(); g.arc(q[0], -q[1], r, 0, 7); g.fill(); }
-function line(qs, w, col) {
+function line(qs, w, col, solid) {
   g.strokeStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath();
   qs.forEach((q, i) => i ? g.lineTo(q[0], -q[1]) : g.moveTo(q[0], -q[1])); g.stroke();
+  if (solid) { g.fillStyle = col; g.fill(); }
 }
 const bone = (ps, w, col, lift) => boneAt(ps.map(view), w, col, lift);
 function boneAt(q, w, col, lift = 0) { part(q.reduce((s, p) => s + p[2], 0) / q.length + lift, () => line(q, w, col)); }
@@ -76,11 +77,14 @@ function ballAt(q, r, col, lift = 0) { part(q[2] + lift, () => disc(q, r, col));
 
 // Punch's arms and legs: one soft curve, full at the top and slimmer at the end, with a shaded underside
 function limb(ps, radii, lift1 = 0, lift2 = 0) {
-  const [a, b, c] = ps.map(view), k = b.map((v, i) => v * 1.5 - (a[i] + c[i]) / 4), N = 12;
+  const [a, b, c] = ps.map(view), k = b.map((v, i) => v * 1.5 - (a[i] + c[i]) / 4), N = 20;
   const at = Array.from({length: N + 1}, (_, i) => { const t = i / N, u = 1 - t; return a.map((v, j) => u * u * v + 2 * u * t * k[j] + t * t * c[j]); });
   const r = i => i < N / 2 ? mix(radii[0], radii[1], i / N * 2) : mix(radii[1], radii[2], i / N * 2 - 1);
-  const half = (from, to, d) => [[-.3, ARM, 1.5], [0, FUR, 0]].forEach(([back, col, drop]) => part(d + back, () => {
-    for (let i = from; i < to; i++) line([at[i], at[i + 1]].map(q => [q[0] + drop * .4, q[1] - drop]), r(i) + r(i + 1), col);
+  // the shade stays inside the arm's edge and fades in below the shoulder, so it never looks like an outline.
+  // the two halves' fur overlaps a little, to hide the join at the elbow
+  const shade = i => 1.3 * ease((i / N - .1) / .45);
+  const half = (from, to, d) => [[-.3, '#786d61', 0], [0, FUR, 1]].forEach(([back, col, lit]) => part(d + back, () => {
+    for (let i = max(0, from - lit * 5); i < min(N, to + lit * 3); i++) { const up = lit * shade(i + .5); line([at[i], at[i + 1]].map(q => [q[0], q[1] + up]), r(i) + r(i + 1) - up * 2, col); }
   }));
   half(0, N / 2, (a[2] + b[2]) / 2 + lift1); half(N / 2, N, (b[2] + c[2]) / 2 + lift2);
 }
@@ -128,7 +132,8 @@ function painter(q, r, [X, Y, Z]) {
   };
   return {q, put, paint, front: at(0, 0, 1)[2]};
 }
-function punchHead(c, nod, tilt, shut) {
+const SWIRL = Array.from({length: 25}, (_, i) => { const a = i / 24 * 3.5 * PI, r = .03 + i / 24 * .18; return [r * cos(a), r * sin(a)]; });   // dizzy eye, like ๑
+function punchHead(c, nod, tilt, shut, dazed) {
   const r = 28, h = painter(view(c), r, axes(nod, tilt));
   const ear = (s, col = FUR) => { const e = h.put(s * .98, .2, 0); disc(e, 7.5, col); if (h.front > -.1) disc(e, 4.2, SKIN); return e[2]; };
   part(h.q[2], () => {
@@ -141,6 +146,7 @@ function punchHead(c, nod, tilt, shut) {
     h.paint(FACE, SKIN);
     for (const s of [-1, 1]) {
       if (shut > .6) h.paint(arc(s * .3, .08, .15, .1), INK, 2.2);
+      else if (dazed) h.paint(SWIRL.map(([u, v]) => [s * .3 + u, .08 + v]), INK, 1.7);
       else { h.paint(ring(s * .3, .08, .14, .17 * (1 - shut)), INK); if (shut < .3) h.paint(ring(s * .3 + .05, .15, .045), '#fff'); }
       h.paint(ring(s * .07, -.2, .035), INK);
       if (h.put(s * .98, .2, 0)[2] > .62) ear(s, ARM);
@@ -163,7 +169,7 @@ function toyHead(q, ax) {
 
 // ---- state ----
 const now = () => performance.now() / 1000;
-const pet = {x: innerWidth / 2, y: innerHeight / 2, vx: 0, vy: 0, yaw: -.2, walk: 0, step: 0, rest: 0, sway: 0, swayV: 0, tap: 9, dizzy: 9, daze: 0, moving: false, mode: 'hug', drag: 0, carry: 0, along: PI, hand: 1, hold: 0, trail: [0, -90]};
+const pet = {x: innerWidth / 2, y: innerHeight / 2, vx: 0, vy: 0, yaw: -.2, walk: 0, step: 0, rest: 0, sway: 0, swayV: 0, tap: 9, dizzy: 9, turn: 0, daze: 0, moving: false, mode: 'hug', drag: 0, carry: 0, along: PI, hand: 1, hold: 0, trail: [0, -90]};
 const goal = {x: pet.x, y: pet.y, slow: false, tap: false};
 const fileEl = document.getElementById('file'), file = {x: innerWidth * .16, y: innerHeight * .34};
 let grab = null, got = false;
@@ -176,12 +182,15 @@ console.assert(mood(0, 1, 1) === 'Tap!' && mood(9, 1, 0) === 'Walking…' && moo
 // sideways is drawn three-quarter, so his face stays in view
 const heading = (vx, vy) => { const a = Math.atan2(vx, vy); return Math.abs(a) < 2 ? a * .68 : a; };
 function startTap() { pet.tap = 0; idle = 0; }
-// dizzy: wobble, one spin, sit down hard, sit dazed. Times in seconds
-const SPIN = .5, SIT = 1.15, DAZED = 2.1, spun = t => still ? 0 : 2 * PI * ease((t - SPIN) / (SIT - SPIN));
+// dizzy: spin three times hugging the toy, let it drop while his back is turned so it lands behind his feet, then from 0 sway,
+// knees buckle, plop onto his bottom, tip over onto the toy and lie there under the stars. Times in seconds
+const TURN = 1.2, DROP = -.3, SIT = 1.05, FALL = 1.3, DAZED = 2.4;
 function startDizzy() {
   if (grab) return;
   if (goal.slow) { goal.x = pet.x; goal.y = pet.y; goal.tap = false; }   // he stops walking to a finger, but never leaves a mouse
-  stroll = 0; pet.dizzy = 0; pet.tap = 9;
+  const w = wrap(-.2 - pet.yaw);
+  pet.turn = still ? 0 : w + (w < 0 ? -6 : 6) * PI;   // three full turns, ending face on
+  stroll = 0; pet.dizzy = -TURN; pet.tap = 9;
 }
 function update(dt) {
   clock += dt; idle += dt;
@@ -189,9 +198,9 @@ function update(dt) {
     stroll -= dt; const a = clock * 1.5, rx = min(innerWidth * .3, 220), ry = min(innerHeight * .14, 110);
     goal.x = innerWidth / 2 - 10 + cos(a) * rx; goal.y = innerHeight * .46 + sin(a) * ry; goal.slow = true;
   }
-  const was = pet.dizzy, dizzy = (pet.dizzy += dt) < DAZED;
+  const was = pet.dizzy, dizzy = (pet.dizzy += dt) < DAZED, turning = pet.dizzy < 0, dazed = dizzy && pet.dizzy > DROP;
   if (dizzy) idle = 0;
-  pet.daze += Math.sign(dizzy - pet.daze) * min(Math.abs(dizzy - pet.daze), dt * 4);
+  pet.daze += Math.sign(dazed - pet.daze) * min(Math.abs(dazed - pet.daze), dt * 4);
   const dx = goal.x - pet.x, dy = goal.y - pet.y, far = hypot(dx, dy), ox = pet.x, oy = pet.y;
   const go = grab && !got ? min(far, 1100 * dt) : goal.slow ? min(far, (pet.mode === 'hug' ? 300 : 230) * dt) : far * (1 - Math.exp(-dt * 30));   // a mouse is followed closely, a finger is walked to
   if (far > .01) { pet.x += dx / far * go; pet.y += dy / far * go; }
@@ -203,7 +212,7 @@ function update(dt) {
   pet.vx = mix(pet.vx, (pet.x - ox) / dt, k); pet.vy = mix(pet.vy, (pet.y - oy) / dt, k);
   const speed = hypot(pet.vx, pet.vy);
   if (speed > 25) idle = 0;
-  pet.walk = mix(pet.walk, still || dizzy ? 0 : ease((speed - 15) / 120), 1 - Math.exp(-dt * 12));
+  pet.walk = mix(pet.walk, still ? 0 : dizzy ? turning * .5 : ease((speed - 15) / 120), 1 - Math.exp(-dt * 12));
   pet.step += dt * 2 * PI * min(2.6, .9 + speed / 260) * (pet.walk > .02);
   pet.tap += dt;
   if (!dizzy && !pet.moving && pet.walk > .3) {   // each time he sets off he swaps walking style
@@ -213,24 +222,19 @@ function update(dt) {
   }
   if (idle > .45 || pet.tap < .5 || dizzy) pet.moving = false;
   for (const how of ['drag', 'carry']) {
-    const on = got || dizzy ? +(how === 'drag') : pet.moving && pet.mode === how ? 1 : 0;   // with a file in one hand he can only drag the toy
-    pet[how] += Math.sign(on - pet[how]) * min(Math.abs(on - pet[how]), dt * 3);
+    const on = dizzy ? 0 : got ? +(how === 'drag') : pet.moving && pet.mode === how ? 1 : 0;   // with a file in one hand he can only drag the toy
+    pet[how] += Math.sign(on - pet[how]) * min(Math.abs(on - pet[how]), dt * (dizzy ? 5 : 3));
   }
   if (Math.abs(pet.vx) > 30) pet.along = mix(pet.along, pet.vx > 0 ? 0 : PI, 1 - Math.exp(-dt * 7));   // carried toy's head points the way he goes
   const tx = pet.trail[0] - pet.x + ox, ty = pet.trail[1] - pet.y + oy, tl = hypot(tx, ty) || 1;   // the toy is towed, so it swings wide on turns
   pet.trail = [tx / tl * 90, ty / tl * 90];
   if (got && pet.trail[0] < 0) pet.trail[1] = max(34, Math.sqrt(8100 - pet.trail[0] ** 2));   // swings round below, clear of the file
   if (!dizzy && Math.abs(sin(pet.yaw)) > .3) pet.near = pet.yaw > 0 ? -1 : 1;
-  pet.hand = mix(pet.hand, got || dizzy ? 1 : pet.near || 1, 1 - Math.exp(-dt * 9));
+  pet.hand = mix(pet.hand, got ? 1 : pet.near || 1, 1 - Math.exp(-dt * 9));
   const aim = pet.tap < .6 || dizzy ? -.2 : got ? (speed > 40 ? max(-1.05, min(1.05, heading(pet.vx, max(pet.vy, Math.abs(pet.vx) * .15 + 1)))) : pet.yaw) : speed > 40 ? heading(pet.vx, pet.vy) : idle > .4 ? (pet.rest > .43 ? .3 : -.2) : pet.yaw;
-  const turning = dizzy ? spun(pet.dizzy) - spun(was) : 0;
-  pet.yaw = wrap(pet.yaw + (turning || wrap(aim - pet.yaw) * (1 - Math.exp(-dt * 10))));
-  if (dizzy) {   // the toy swings out on the side of the hand that holds it
-    const a = Math.atan2(pet.trail[0], pet.trail[1]), b = a + wrap(pet.yaw + PI / 2 - a) * (1 - Math.exp(-dt * 25));
-    pet.trail = [sin(b) * 90, cos(b) * 90];
-    if (was < SIT + .1 && pet.dizzy >= SIT + .1 && !still) pet.swayV += 9;
-  }
-  const want = dizzy ? (pet.dizzy > SIT ? .42 : 0) : idle > 5 ? 1 : idle > 1.6 ? .42 : 0;   // stand, sit, then lie down
+  const round = z => ease(z / TURN + 1);
+  pet.yaw = wrap(pet.yaw + (was < 0 && pet.turn ? pet.turn * (round(pet.dizzy) - round(was)) : wrap(aim - pet.yaw) * (1 - Math.exp(-dt * 10))));
+  const want = dizzy ? (pet.dizzy > FALL ? 1 : pet.dizzy > SIT ? .42 : 0) : idle > 5 ? 1 : idle > 1.6 ? .42 : 0;   // stand, sit, then lie down
   pet.rest += Math.sign(want - pet.rest) * min(Math.abs(want - pet.rest), dt * (want < pet.rest ? 2.6 : dizzy ? 4 : .62));
   pet.swayV += (-pet.sway * 130 - pet.swayV * 9 + max(-900, min(900, (pet.vx - px) / dt)) * .035) * dt; pet.sway = max(-.7, min(.7, pet.sway + pet.swayV * dt));
 }
@@ -240,43 +244,50 @@ function draw() {
   const breath = still ? 0 : sin(clock * (lie > .5 ? 1.7 : 2.6)), bob = w * Math.abs(sin(t)) * 4, sideStep = w * sin(t);
   // tap: wind up, slap, hold, back to the hug
   const T = pet.tap, reach = max(pet.hold, T < .5 ? ease(T / .1) * (1 - ease((T - .3) / .2)) : 0), wind = ease(T / .08) * (1 - ease((T - .1) / .07)), hit = T < .5 ? ease((T - .12) / .05) * (1 - ease((T - .28) / .2)) : 0;
-  // dizzy: E blends it in, thud is the squash as he lands, fling lifts the toy in the spin and bounces it after
+  // dizzy: E blends it in and puts the toy on the ground, lurch is the side to side sway, thud the squash as he lands
   const Z = pet.dizzy, E = ease(pet.daze), pulse = (a, b) => still ? 0 : E * sin(PI * min(1, max(0, (Z - a) / (b - a))));
-  const thud = pulse(SIT + .08, SIT + .36), fling = pulse(SPIN, SIT + .1) * 24 + pulse(SIT + .12, SIT + .4) * 16, reel = still ? 0 : E * sin(Z * 10) * mix(.2, .11, sit);
-  const D = ease(pet.drag), C = ease(pet.carry), hipY = mix(mix(30, 21, sit), 19, lie) + bob * (1 - D * .4) + pulse(SIT - .12, SIT + .1) * 7, lean = w * 6 + hit * 5 + D * 13 * (1 - E) - C * 7, side = -1;
-  cam = {yaw: pet.yaw, roll: sideStep * (.06 + C * .05) + reel, pivot: hipY * (1 - E), shift: lie * -18};
+  const thud = pulse(SIT + .08, SIT + .36), lurch = still ? 0 : E * sin(clock * 9) * mix(1, .4, sit) * (1 - lie), loll = still ? 0 : E * mix(1, .7, sit) * (1 - lie * .7);
+  const weak = pulse(.25, SIT + .1), buckle = pulse(.3, .7) * 6;
+  const flat = max(lie, E), D = ease(pet.drag), C = ease(pet.carry), hipY = mix(mix(30, 21, sit), 19, lie) + bob * (1 - D * .4) + pulse(SIT - .2, SIT + .1) * 5 - buckle, lean = w * 6 + hit * 5 + D * 13 - C * 7, side = -1;
+  cam = {yaw: pet.yaw, roll: sideStep * (.06 + C * .05) - lurch * .1, pivot: hipY * (1 - E), shift: lie * -18};
   parts = [];
-  const hip = [0, hipY, 0], chest = [sideStep * 1.5 + side * hit * 4 + lie * 19, hipY + mix(27, 19 + breath, lie) - thud * 5, 2 + lean * .6];
-  const head = add(chest, [side * hit * 5 + sideStep + lie * 22, mix(32, 13, lie) + breath * .8 - thud * 4, 3 + lean * .5 + lie * 3]);
+  const hip = [lurch * 6, hipY, 0], chest = [lurch * 8 + sideStep * 1.5 + side * hit * 4 + lie * 19, hipY + mix(27, 19 + breath, lie) - thud * 5, 2 + lean * .6];
+  const head = add(chest, [lurch * 3 + side * hit * 5 + sideStep + lie * 22, mix(32, 13, lie) + breath * .8 - thud * 4, 3 + lean * .5 + lie * 3]);
 
   { const a = view(hip), b = view(chest), rb = 17.5 + breath * .4 + lie * breath * .5; part((a[2] + b[2]) / 2, () => { for (let i = 0; i <= 10; i++) disc(mix3(a, b, i / 10), mix(21.5, rb, i / 10), FUR); }); }
   ball(add(mix3(hip, chest, .55), [0, 0, 8]), 12.5, '#c4b8a6', 2);
   bone([add(hip, [0, -2, -16]), add(hip, [sideStep * 4, 4, -26])], 9, FUR);
   for (const s of [-1, 1]) {
     const p = t + (s > 0 ? PI : 0), a = add(hip, [s * 10, -3, 0]);
-    const walkFoot = [s * 10, 4 + max(0, cos(p)) * 10 * w, sin(p) * 15 * w];
-    const step = mix3(mix3(walkFoot, [s * (15 + E * 8), 5, 20], sit), s > 0 ? [27, 5, 17] : [2, 5, 19], lie);
-    const [knee, end] = bend(a, step, 15, 15, [s * .5, .3, 1]);
+    const walkFoot = [s * 10, 4 + max(0, cos(p)) * 10 * w, sin(p) * 15 * w + E * 10];
+    const step = mix3(mix3(walkFoot, [s * (15 + E * 8), 5 + thud * 9, 20], sit), s > 0 ? [27, 5, 17] : [2, 5, 19], lie);
+    const [knee, end] = bend(a, step, 15, 15, [s * (.5 - weak), .3, 1]);   // weak knees knock together
     limb([a, knee, end], [11.5, 9.5, 6.8]); foot(end, s);
   }
-  punchHead(head, -.3 + w * .08 + lie * .1 + hit * .1 - wind * .12, sideStep * .05 - side * hit * .12 - lie * .95 + reel * 1.3, lie > .5 ? 1 : max(ease(lie * 2), thud, clock % 4.3 < .13 ? .9 : 0));
+  punchHead(head, -.3 + w * .08 + lie * .1 + hit * .1 - wind * .12 + loll * cos(clock * 9 - .9) * .22, sideStep * .05 - side * hit * .12 - lie * .95 - loll * sin(clock * 9 - .9) * .38, E > .5 ? thud : lie > .5 ? 1 : max(ease(lie * 2), clock % 4.3 < .13 ? .9 : 0), E > .5);
+
+  if (E * sit > .01) for (let i = 0; i < 3; i++) {   // little stars circle his head, passing behind it
+    const a = (still ? 0 : clock * 5) + i * PI * 2 / 3, c = view(head), q = [c[0] + cos(a) * 33, c[1] + 23 - sin(a) * 8], r = 6.5 * E * sit;
+    part(c[2] + sin(a) * 30, () => line(Array.from({length: 11}, (_, k) => { const b = k * PI / 5 + PI / 2, m = k % 2 ? r * .5 : r; return [q[0] + cos(b) * m, q[1] + sin(b) * m]; }), 2, '#f2b632', true));
+  }
 
   // the orangutan: hugged in front, or towed along the ground. Every point blends between the two
   const lag = pet.sway + w * sin(t - .9) * .14, tb = [chest[0] - 18 * (1 - .6 * max(0, sin(pet.yaw))) + lag * 8, mix(mix(31, 23, sit), chest[1] - 27, lie) + bob, 29];
   const psi = Math.atan2(pet.trail[0], pet.trail[1]), tug = w * sin(t * 2) * 2.5, ux = sin(psi), uz = cos(psi);
-  const towed = (along, side, y) => ground([ux * (along + 24 + tug) + uz * side, y + fling * along / 90, uz * (along + 24 + tug) - ux * side]);
+  const towed = (along, side, y) => ground([ux * (along + 24 + tug) + uz * side, y, uz * (along + 24 + tug) - ux * side]);
   const swing = sin(D * PI) * 26 * pet.hand;
   // carried crossways: level across his front, whichever way he faces
   const front = ease((cos(pet.yaw) + .35) / .5) * 2 - 1, ax = cos(pet.along), az = sin(pet.along), jog = w * cos(t * 2 - .8) * 2;
   const mid = add(view([0, hipY + 9, 0]), ground([sin(pet.yaw) * 7, 0, 25 * front]));
   const level = (along, y, out = 0) => add(mid, ground([ax * along - az * out, y + along * .1 + jog, az * along + ax * out * Math.sign(ax || 1)]));
   const bed = (x, y, z) => ground([x - 18, y, z - 22]);
-  const both = (hug, drag, side, pillow) => { const q = mix3(view(hug), drag, D); q[0] += swing; return mix3(mix3(q, side, C), pillow, lie); };
-  const flop = lag * 26, grip = add(hip, mix3([pet.hand * 21, 4, -25 + w * sin(t) * 2], [pet.hand * 36, 2 + fling * .6, 4], E));
+  const both = (hug, drag, side, pillow) => { const q = mix3(view(hug), drag, D); q[0] += swing; return mix3(mix3(q, side, C), pillow, flat); };
+  const flop = lag * 26, grip = add(hip, [pet.hand * 21, 4, -25 + w * sin(t) * 2]);
   boneAt([both(add(tb, [0, 5, 0]), towed(80, 0, 21), level(17, 0), bed(36, 22, 0)), both(add(tb, [lag * 10, -4, 0]), towed(101, 0, 20), level(-12, -1), bed(2, 22, 0))], 44, OR);
   for (const s of [-1, 1]) {
     const held = s > 0, sh = both(add(tb, [s * 19, 13, 2]), towed(74, s * 15, 22), level(22, -8, s * 10), bed(50, 20, s * 13));
-    const hd = both(add(tb, [s * 34 + flop, -12 + Math.abs(lag) * 6, 8]), held ? view(grip) : towed(108, -36 + flop * .3, 7), level(25 - s * 9 + sin(t + s) * 5 * w, -33, s * 12), held ? bed(92, 7, 33) : bed(104, 7, -14));
+    const paw = both(add(tb, [s * 34 + flop, -12 + Math.abs(lag) * 6, 8]), held ? view(grip) : towed(108, -36 + flop * .3, 7), level(25 - s * 9 + sin(t + s) * 5 * w, -33, s * 12), held ? bed(92, 7, 33) : bed(104, 7, -14));
+    const hd = held ? mix3(paw, view(mix3(add(tb, [19, 9, 19]), grip, D)), Z < 0 ? sin(D * PI) : 0) : paw;   // pulled in for the spin, its paw stays in his hand
     const el = both(add(tb, [s * 31 + flop * .5, 3, 5]), held ? add(mix3(sh, view(grip), .5), [0, -5, 0]) : towed(90, -31, 10), level(27 - s * 7, -21, s * 13), held ? bed(68, 9, 32) : bed(76, 12, -18));
     boneAt([sh, el, hd], 14, OR, held ? D * -30 : 0); ballAt(hd, 6.8, PAD, 1 + C * 12 + (held ? D * 8 : 0));
     const lg = both(add(tb, [s * 11 + lag * 8, -13, 4]), towed(108, s * 11, 15), level(-24, -3, s * 9), bed(-12, 16, s * 11)), ft = both([tb[0] + s * 21 + flop, tb[1] - mix(24, 19, max(sit, lie)), 38 + sit * 8], towed(137, s * 18 + flop * .3, 7), level(-54 - s * 4, -17 + sin(t * 2 + s) * 3 * w, s * 12), bed(-50 + s * 5, 7, s * 17));
@@ -285,40 +296,40 @@ function draw() {
   const hugAxes = axes(-.28 + w * .05, lag * .5), lieAxes = square(ground([-ux, .15, -uz]), ground([0, .75, .65]));
   const sideAxes = square(ground([ax, .45, az]), ground([0, .35, .95]));
   const bedAxes = square(ground([1, .25, 0]), ground([0, .3, .95]));
-  const headAxis = i => mix3(mix3(mix3(hugAxes[i], lieAxes[i], D), sideAxes[i], C), bedAxes[i], lie);
-  toyHead(both(add(tb, [-2 + lag * 4, 30, 4]), towed(56, -4, 25), level(45, 5, 2), bed(80, 26, 0)), D + C + lie < .01 ? hugAxes : square(headAxis(1), headAxis(2)));
+  const headAxis = i => mix3(mix3(mix3(hugAxes[i], lieAxes[i], D), sideAxes[i], C), bedAxes[i], flat);
+  toyHead(both(add(tb, [-2 + lag * 4, 30, 4]), towed(56, -4, 25), level(45, 5, 2), bed(80, 26, 0)), D + C + flat < .01 ? hugAxes : square(headAxis(1), headAxis(2)));
 
   // arms: both hug, one lets go to tap
   for (const s of [-1, 1]) {
     const sh = add(chest, [s * 13.5, 3, 3]), hold = max(0, s * pet.hand);   // one hand tows, the other swings
-    const loose = add(hip, mix3([s * 22, 3, 4 + sin(t + (s > 0 ? PI : 0)) * 13 * w], [s * mix(42, 30, sit), mix(24, -12, sit), 8], E));   // dizzy: out for balance, then propped on the ground
+    const loose = add(hip, [s * 22, 3, 4 + sin(t + (s > 0 ? PI : 0)) * 13 * w]), wave = add(hip, [s * mix(42, 30, sit), mix(24 - s * lurch * 12, -12, sit), 8]);   // dizzy: out for balance, then propped on the ground
     const hug = mix3(add(tb, [s * 19, 9, 19]), mix3(loose, grip, hold), D);
     const far = C * max(ease((s * sin(pet.yaw) - .12) / .25), ease(-front * 2));   // hidden: the arm behind the toy, or both when he walks away
     const over = add(mid, ground([s * 11 * cos(pet.yaw) + sin(pet.yaw) * 3, 3 + jog, (front > 0 ? mix(21, -16, far) : 21) * front]));
     const wrap = add(unturn([over[0] - cam.shift, over[1] - cam.pivot * cos(PITCH), over[2]]), [0, cam.pivot, 0]);
-    let reachTo = mix3(mix3(hug, wrap, C), s > 0 ? [55, 17, 9] : [47, 26, 26], lie);
+    let reachTo = mix3(mix3(mix3(hug, wrap, C), wave, E), s > 0 ? [55, 17, 9] : [47, 26, 26], lie);
     if (s === side && reach > 0) {
       const spot = unturn([SPOT[0] + wind * 16 - cam.shift, -SPOT[1] + wind * 14 - cam.pivot * cos(PITCH), 30]);
       reachTo = mix3(reachTo, add(spot, [0, cam.pivot, 0]), reach);
     }
     const [el, end] = bend(sh, reachTo, 27, 27, [s * (1 - .55 * C * (1 - reach)), -.5, -.2]), up = s === side ? reach * (60 - 130 * pet.hold * ease((-sin(pet.yaw) - .35) / .3)) : 0;
     const near = max(C, s === side ? (1 - D) * ease((sin(pet.yaw) - .55) / .3) : 0);   // this arm lies over the toy in one piece
-    limb([sh, el, end], [9.6, 7.6, 6], 45 * near * (1 - far) - 70 * far, s === side ? up - 45 * (1 - lie) * (1 - D) * (1 - C) * (1 - reach) * (1 - near) + 46 * near * (1 - C) * (1 - reach) + 6 * C - 70 * far : 6 - 70 * far);
+    limb([sh, el, end], [9.6, 7.6, 6], 45 * near * (1 - far) - 70 * far, s === side ? up - 45 * (1 - lie) * (1 - D) * (1 - C) * (1 - E) * (1 - reach) * (1 - near) + 46 * near * (1 - C) * (1 - reach) + 6 * C - 70 * far : 6 - 70 * far);
     hand(el, end, s, 9 + up + D * hold * 8 + 46 * near * (1 - C) - 70 * far);
   }
 
   g.setTransform(DPR, 0, 0, DPR, ROOT[0] * DPR, ROOT[1] * DPR);
   g.clearRect(-ROOT[0], -ROOT[1], W, H);
   g.fillStyle = 'rgba(47,59,37,.13)'; g.beginPath(); g.ellipse(-2 - lie * 2, mix(4, 3, lie), mix(34, 53, C) + lie * 8 - bob, 9, 0, 0, 7); g.fill();
-  if (lie > .02) { g.beginPath(); g.ellipse(8, -4, lie * 82, lie * 12, 0, 0, 7); g.fill(); }
-  if (D > .02) { const q = ground([ux * 120, 0, uz * 120]); g.beginPath(); g.ellipse(q[0], -q[1] + 5, D * (24 + 34 * Math.abs(ux)), D * (11 + 9 * Math.abs(uz)), 0, 0, 7); g.fill(); }
+  if (flat > .02) { g.beginPath(); g.ellipse(8, -4, flat * 82, flat * 12, 0, 0, 7); g.fill(); }
+  if (D > .02) { const q = ground([ux * 120 * D, 0, uz * 120 * D]); g.beginPath(); g.ellipse(q[0] + swing, -q[1] + 5, D * (24 + 34 * Math.abs(ux)), D * (11 + 9 * Math.abs(uz)), 0, 0, 7); g.fill(); }
   parts.sort((a, b) => a[0] - b[0]).forEach(p => p[1]());
   if (T > .16 && T < .46) {   // little burst where he hits
     const b = (T - .16) / .3; g.strokeStyle = `rgba(201,90,18,${1 - b})`; g.lineWidth = 3; g.lineCap = 'round';
     for (let i = 0; i < 6; i++) { const a = i * PI / 3 + .3, r = 11 + b * 8; g.beginPath(); g.moveTo(SPOT[0] + cos(a) * r, SPOT[1] + sin(a) * r); g.lineTo(SPOT[0] + cos(a) * (r + 5), SPOT[1] + sin(a) * (r + 5)); g.stroke(); }
   }
-  if (reach < .1 && lie < .5) { g.fillStyle = '#fff'; g.beginPath(); g.arc(...SPOT, 5, 0, 7); g.fill(); g.fillStyle = ORD; g.beginPath(); g.arc(...SPOT, 3.2, 0, 7); g.fill(); }
-  if (lie > .9) for (let i = 0; i < 3; i++) {
+  if (reach < .1 && lie * (1 - E) < .5) { g.fillStyle = '#fff'; g.beginPath(); g.arc(...SPOT, 5, 0, 7); g.fill(); g.fillStyle = ORD; g.beginPath(); g.arc(...SPOT, 3.2, 0, 7); g.fill(); }
+  if (lie > .9 && E < .5) for (let i = 0; i < 3; i++) {
     const z = still ? (i + .5) / 3 : (clock * .3 + i / 3) % 1;
     g.globalAlpha = sin(z * PI); g.fillStyle = '#4a5a3a'; g.font = `700 ${11 + z * 12}px system-ui`; g.fillText('z', 30 + z * 24 + sin(z * 6) * 3, -80 - z * 44); g.globalAlpha = 1;
   }

@@ -18,12 +18,13 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 ## Design the owner has approved. Do not change it unasked
 - Simple, flat, rounded cartoon. Not pixel art, not realistic, no outline around him.
 - Punch: grey-brown fur, peach face, dot eyes, two small ears half covered by fur.
-- Punch's body: slightly pear-shaped. Arms and legs are soft and chubby, full at the shoulder and thigh and slimmer at the end, in the same colour as his body. Big hands with a thumb, long feet with a separate big toe. Never thin sticks or a different limb colour.
+- Punch's body: slightly pear-shaped. Arms and legs are soft and chubby, full at the shoulder and thigh and slimmer at the end, in the same colour as his body. Big hands with a thumb, long feet with a separate big toe. Never thin sticks or a different limb colour. The limb shading is soft and stays inside the limb's edge, never a dark outline.
 - The toy: an orange orangutan, bigger than Punch when stretched out. It never leaves him.
 - No heart. (An earlier version had one and it was removed.)
 - Three walks, all kept: drag (toy pulled along the ground behind him), carry (toy held level across his body), hug.
 - Sleep: the toy lies flat on the ground as a pillow; he sits curled against it with his head resting on it. Nothing may look like it is floating.
 - File drag: one hand on the file, the other dragging the toy. He never turns his back while holding a file.
+- Dizzy (mouse shaken fast, or the Dizzy button): he hugs the toy and spins three times fast, the toy drops flat behind his feet, he sways with spiral eyes (๑) and weak knees, plops onto his bottom, then falls onto the toy with little stars circling his head.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.
