@@ -73,6 +73,26 @@ def shake(browser):
     says(page, "Tap!")
 
 
+def run(browser):
+    page = open_page(browser, viewport={"width": 900, "height": 600})
+    def cross(step):   # to the right in small steps, one a frame
+        page.mouse.move(60, 200)
+        page.wait_for_timeout(700)
+        ran = page.evaluate("""step => new Promise(done => {
+            let x = 60, ran = false;
+            const go = () => { x += step; dispatchEvent(new PointerEvent('pointermove', {pointerType: 'mouse', clientX: x, clientY: 200})); ran ||= pet.running; x < 800 ? setTimeout(go, 16) : done(ran); };
+            go();
+        })""", step)
+        return ran
+    assert not cross(4), "he ran after a slow mouse"
+    assert cross(30), "he did not run after a fast mouse"
+    page.wait_for_timeout(700)
+    x, y, still_running = page.evaluate("[pet.x, pet.y, pet.run]")
+    assert abs(x - 810) < 31 and abs(y - 200) < 1 and still_running == 0, "he did not stop on the pointer"
+    page.evaluate("grab = [0, 0]")
+    assert not cross(30), "he ran with a file"
+
+
 def touch(browser):
     page = open_page(browser, viewport={"width": 390, "height": 700}, has_touch=True, is_mobile=True)
     page.touchscreen.tap(80, 500)
@@ -88,7 +108,7 @@ def touch(browser):
     send("touchEnd")
     near(page, fx + 120, fy + 150)
     page.wait_for_timeout(400)   # Chromium can swallow the click of a tap right after a drag
-    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("tap", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy")]:
+    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
 
@@ -139,6 +159,12 @@ def poses(browser):
         keep(f"dizzy {name}")
     step("", 70)
     keep("after dizzy")
+    for name, dx, dy in DIRS:   # two moments of each stride
+        chase = f"goal.slow = false; const go = () => {{ goal.x = pet.x + {dx} * 60; goal.y = pet.y + {dy} * 60; update(1 / 60); }}; "
+        step(chase + "for (let i = 0; i < 60; i++) go(); while (sin(pet.step) < .95) go()", 0)
+        keep(f"run {name}")
+        step(chase + "while (sin(pet.step) > -.95) go()", 0)
+        keep(f"run {name} push")
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")
     for i, shot in enumerate(shots):
@@ -151,6 +177,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     mouse(browser)
     shake(browser)
+    run(browser)
     touch(browser)
     poses(browser)
     browser.close()
