@@ -5,6 +5,13 @@ and draws Punch in a transparent, always-on-top, click-through window covering t
 monitor under the mouse. Part 1 adds the tray icon and menu (Pause/Resume, Settings…,
 Quit). Step C pointer replacement, the watcher and the shortcut are unchanged.
 
+## Code layout
+
+`desktop/app/src/main.rs` and `desktop/watcher/src/main.rs` are small cross-platform entry
+points. All Windows code for each is in its own `windows.rs` selected by one
+`#[cfg(target_os = "windows")]`; `mac.rs` in each is a Step E placeholder that does
+nothing and never hides the pointer. Windows crates are `[target.'cfg(windows)'.dependencies]`.
+
 ## Build (needs Rust, MSVC Build Tools and the WebView2 runtime; already on this PC)
 
     cd desktop

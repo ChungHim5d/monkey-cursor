@@ -640,35 +640,31 @@ def check_moving():
                 downs = [c for c in tgt.CLICKS if c["kind"] == "down" and c["button"] == button]
                 ups = [c for c in tgt.CLICKS if c["kind"] == "up" and c["button"] == button]
                 seen += 1
-                lo, hi = min(a[0], pb[0]), max(a[0], pb[0])
                 lat = (downs[0]["t"] - t0) * 1000 if downs else None
-                bracket_ok = (len(downs) == 1 and len(ups) == 1 and downs[0]["screen"][1] == a[1] == pb[1]
-                              and ups[0]["screen"][1] == a[1]
-                              and lo <= downs[0]["screen"][0] <= hi and lo <= ups[0]["screen"][0] <= hi)
-                if bracket_ok:
+                move_ok, move_off = (dt.moving_click_offset(a, pb, [downs[0]["screen"], ups[0]["screen"]], 1)
+                                     if not any(c["kind"] == "dblclk" for c in tgt.CLICKS) and len(downs) == 1 and len(ups) == 1
+                                     else (False, None))
+                if move_ok:
                     exact_n += 1; lats.append(lat)
+                    if move_off:
+                        bracket_race += 1
+                        log(f"RECORDED moving click 1 px forward in direction of motion: a={a} b={pb} down={downs[0]['screen']} "
+                            f"up={ups[0]['screen']} window_at_received={window_at(downs[0]['screen'])}")
                 else:
                     dpos = downs[0]["screen"] if downs else None
-                    dist_out = min(abs(dpos[0] - lo), abs(dpos[0] - hi)) if dpos else 999
                     w_rec = window_at(dpos) if dpos else ""
-                    same_target = bool(dpos) and f"hit={tgt.hwnd} " in w_rec
                     rec = {"round": rnd, "button": button, "expected_pointer_before": a, "expected_pointer_after": pb,
                            "actual_down": [c["screen"] for c in downs], "actual_up": [c["screen"] for c in ups],
-                           "latency_ms": round(lat, 2) if lat is not None else None, "distance_outside_bracket_px": dist_out,
+                           "latency_ms": round(lat, 2) if lat is not None else None, "offset_in_motion_direction_px": move_off,
                            "window_at_expected": window_at(a), "window_at_received": w_rec, "window_at_after": window_at(pb)}
-                    if (same_target and len(downs) == 1 and len(ups) == 1 and downs[0]["screen"] == ups[0]["screen"]
-                            and dist_out <= 8 and lat is not None and lat < 100):
-                        bracket_race += 1
-                        log("RECORDED moving-click bracket race (same target, press=release, <=8 px from bracket): " + str(rec))
-                    else:
-                        real_fail.append(rec)
-                        log("FAIL moving-click miss: " + str(rec))
+                    real_fail.append(rec)
+                    log("FAIL moving-click miss: " + str(rec))
                 time.sleep(.035)
             state["stop"] = True; th.join()
         good_b = seen >= 45 and not real_fail and max(lats or [999]) < 100
         ok = ok and good_b
-        log(("PASS" if good_b else "FAIL") + f" concurrent 1500 px/s mover during scrolling: bracketed={exact_n + bracket_race}/{seen} "
-            f"(strict bracket {exact_n}, recorded bracket races {bracket_race}, real failures {len(real_fail)}), latency max={max(lats or [0]):.2f} mean={sum(lats) / max(1, len(lats)):.2f} ms")
+        log(("PASS" if good_b else "FAIL") + f" concurrent 1500 px/s mover during scrolling: within_pointer_or_1px_forward={exact_n}/{seen} "
+            f"(1px_forward={bracket_race}, real failures {len(real_fail)}), latency max={max(lats or [0]):.2f} mean={sum(lats) / max(1, len(lats)):.2f} ms")
     finally:
         if p:
             live_finish(p, tgt)

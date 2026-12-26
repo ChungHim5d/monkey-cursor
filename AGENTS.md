@@ -7,6 +7,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - `docs/`: the plan, the pose sheet and other notes. `tests/`: checks.
 - Stage 2 only: the desktop app's code goes in its own folder, not at the top level.
 - No copies like `index-v2.html`. Git keeps the old versions.
+- Windows-only desktop code lives in its own file, behind one `#[cfg(target_os = "windows")]`. Do not scatter `#[cfg]` lines through shared code. Shared files carry no Windows code or Windows file paths. Windows crates go under `[target.'cfg(windows)'.dependencies]`. Other platforms get small placeholders that do nothing and never hide the normal pointer.
 
 ## Design the owner has approved. Do not change it unasked
 - Simple, flat, rounded cartoon. Not pixel art, not realistic, no outline around him.

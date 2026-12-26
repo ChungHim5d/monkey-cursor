@@ -570,6 +570,28 @@ def window_info(pt):
     return {"hwnd": root, "class": cls.value, "title": title.value, "tag": tags.get(root)}
 
 
+def moving_click_offset(a, b, pts, direction):
+    """Offset in the direction of motion for a moving click's press/release points.
+
+    Moving clicks only: each point must lie inside the [a,b] pointer bracket, or at most
+    1 physical px beyond the bracket ahead in the direction of motion (+1 right, -1 left).
+    Returns (ok, max_forward_offset_px). Still clicks, double-clicks and drag starts must
+    never use this: they stay exact (0 px).
+    """
+    lo, hi = min(a[0], b[0]), max(a[0], b[0])
+    worst = 0
+    for p in pts:
+        if p is None or p[1] != a[1]:
+            return False, None
+        if lo <= p[0] <= hi:
+            continue
+        off = (p[0] - hi) if direction > 0 else (lo - p[0])
+        if off != 1:
+            return False, off
+        worst = 1
+    return True, worst
+
+
 ALIGN = re.compile(r"align phys=\((-?\d+),(-?\d+)\) css=\((-?[\d.]+),(-?[\d.]+)\) viewport=([\d.]+)x([\d.]+) dpr=([\d.]+) mon=\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\) fallback=(\w+) replacing=(\w+)(?: run=(\d) moving=(\d))?")
 
 
@@ -924,7 +946,7 @@ def check_dotclick():
                         set_cursor(sx0 + s_, sy0)
                         time.sleep(.002)
                 th = threading.Thread(target=mover); th.start(); time.sleep(.12)
-                sent = exact_n = 0; lats = []; misses = []
+                sent = exact_n = forward_1px = 0; lats = []; misses = []
                 t_end = time.perf_counter() + max(.35, span / speed - .2)
                 bi = 0
                 while time.perf_counter() < t_end:
@@ -939,10 +961,12 @@ def check_dotclick():
                     downs = [e for e in events if e["kind"] == "down" and e["button"] == button]
                     ups = [e for e in events if e["kind"] == "up" and e["button"] == button]
                     dbl = any(e["kind"] == "dblclk" for e in events)
-                    if (not dbl and len(downs) == 1 and len(ups) == 1 and downs[0]["screen"][1] == a[1] == pb[1]
-                            and min(a[0], pb[0]) <= downs[0]["screen"][0] <= max(a[0], pb[0]) and ups[0]["screen"][1] == a[1]
-                            and min(downs[0]["screen"][0], pb[0]) <= ups[0]["screen"][0] <= max(downs[0]["screen"][0], pb[0])):
+                    move_ok, move_off = (moving_click_offset(a, pb, [downs[0]["screen"], ups[0]["screen"]], 1)
+                                         if not dbl and len(downs) == 1 and len(ups) == 1 else (False, None))
+                    if move_ok:
                         exact_n += 1
+                        if move_off:
+                            forward_1px += 1
                         lats.append((downs[0]["t"] - t0) * 1000)
                     elif len(misses) < 3:
                         rec = [(e["screen"], e["button"]) for e in downs]
@@ -953,7 +977,7 @@ def check_dotclick():
                 state["stop"] = True; th.join()
                 good = sent >= 12 and exact_n == sent and max(lats or [999]) < 100 and cursor_state() == "replaced"
                 ok = ok and good
-                log(("PASS" if good else "FAIL") + f" {name} moving {speed} px/s: clicks={sent} (left/right/middle) received_at_pointer={exact_n}/{sent} "
+                log(("PASS" if good else "FAIL") + f" {name} moving {speed} px/s: clicks={sent} (left/right/middle) within_pointer_or_1px_forward={exact_n}/{sent} (1px_forward={forward_1px}) "
                     f"latency max={max(lats) if lats else None:.2f} ms mean={sum(lats) / len(lats) if lats else 0:.2f} ms (pointer travelled between bracket reads)"
                     + (f" misses={misses}" if misses else ""))
         good = len(diams) == len(mons) and max(diams) - min(diams) <= 1.0

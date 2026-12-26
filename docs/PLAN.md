@@ -128,6 +128,16 @@ Work on one numbered part at a time, in order. The checker checks each part once
 
 In **Red dot** mode preserve the normal Windows text, hand and resize cursor shapes whenever applicable. These replace the orange pointer hints. Keep clicks exactly at the real click point in both modes. Restore the normal pointer on Pause, selection of **My normal pointer**, Quit, emergency shortcut, crash or freeze. Preserve Step C recovery safeguards.
 
+### Step E: Mac version (LOCKED)
+These notes supersede earlier Mac pointer guidance. Start only after the owner approves Step D.
+
+- Begin with a small Mac test like Step C. Use the same Rust project, keep Mac-specific code in its own file and reuse `index.html`.
+- For **Red dot**, replace the system pointer image so macOS itself draws the dot without delay. First prove that any private macOS functions needed for this work safely and that the pointer can be restored reliably.
+- If replacement is unavailable or safe restoration cannot be demonstrated, automatically switch to **My normal pointer**. Never hide the arrow and draw a separate dot.
+- A separate watcher must restore the normal pointer after quit, crash, freeze or force quit. Clicks must always come from the real pointer. Aim to require no permissions.
+- In future, use GitHub Actions to build and launch the app on a Mac runner. A person must try it on a real Mac before release.
+- Write original code. Do not copy from the following projects. The owner's licence notes are MaCursor (GPL-3.0), Mousecape (no commercial use) and brocketdesign/cat-cursor (no licence).
+
 ### Steps D and E: updates for the full Windows and Mac apps
 Owner approved this requirement for the full apps only. It applies to Step D part 6 and later to Step E.
 
@@ -141,6 +151,7 @@ The GitHub repository and signing arrangements remain undecided.
 ## Decisions
 - 2026-12-26, Step C was initially kept open for passive button observation because the hook delayed clicks during suspension in both modes and polling missed quick taps (`checks/report_stepC_recheck2.md`, `checks/report_stepC_recheck.md`).
 - 2026-12-26, the owner reported successful pointer restoration after sign-out/sign-in and approved Step C, unlocking Step D for Windows only. Step E remains locked.
+- 2026-12-26, tidy-up before loading: Windows-only code moved into its own `windows.rs` in app and watcher behind one `#[cfg(target_os = "windows")]`, Windows crates moved to `[target.'cfg(windows)'.dependencies]`, and `mac.rs` placeholders do nothing and never hide the pointer. Moving-click experiment at 300 px/s: 500 clicks with Punch closed and 500 with Punch running, 0 clicks off in either; the target window was under the pointer for all 1000 clicks, latency mean 0.54 ms closed and 0.89 ms running. Moving-click test now allows only moving clicks at most 1 physical px ahead in the direction of motion; still clicks, double-clicks and drag starts stay exactly 0 px.
 
 ## Log
 One line per finished move: date, move, what was decided.
