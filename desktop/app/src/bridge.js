@@ -101,6 +101,12 @@
     looping = true;
     loopId = nativeRAF(loop);
   }
+  // Core Audio reports changes without taking over the pointer or the volume keys.
+  window.__mcVolume = say => {
+    if (!paused && invoke && startSystemVoice(say)) {
+      invoke('note', {msg: `volume start say=${say}`}).catch(() => {});
+    }
+  };
   window.__mcSetPaused = on => {
     if (on === paused) return;
     if (on) {
@@ -110,7 +116,8 @@
       buttons = 0; desktopButtons = 0;
       burst = null;
       if (burstCanvas) burstCanvas.style.display = 'none';
-      pet.tap = 9;   // drop any half-drawn click animation; Resume starts fresh
+      pet.tap = 9;     // drop any half-drawn click animation; Resume starts fresh
+      pet.voice = 9;   // and cancel any half-drawn volume reaction
     } else {
       lastX = lastY = undefined;   // first tick sends a fresh pointer position
       holdFrames(false);

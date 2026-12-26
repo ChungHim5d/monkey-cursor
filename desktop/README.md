@@ -127,8 +127,53 @@ the approved symbols change; `tests/tray_test.py icons` checks they still match.
 Drives the real tray popup menu with synthetic mouse clicks; writes
 `reports/tray-evidence.log` and restores the pointer and stops its processes on exit.
 
+## Volume reactions (part 2, volume only)
+
+Punch listens passively to the default Windows output device through Windows Core Audio
+endpoint change notifications. It reacts to real system volume up, down and mute changes
+from the keyboard's volume keys, the Windows volume slider or flyout, or any other app
+that changes the system volume. It never hooks or blocks keys, never calls any volume or
+mute setter, and never moves or changes the Windows volume bar.
+
+The three approved animations from `index.html` are reused unchanged: volume up calls
+"OOH OOH AAAH!" with each word bigger, volume down "ooh ooh aah…" with each word smaller,
+mute covers his mouth with both hands. Unmuting on its own has no approved animation and
+stays quiet.
+
+A held key or rapid repeated changes make one reaction. Punch holds the last word
+with his mouth open and finishes about 0.3 seconds after the changes stop. A sustained
+change in direction switches the words within the same reaction. Mute takes over
+immediately. Punch keeps chasing the pointer, showing the words while moving. When
+the pointer stops during the reaction, he sits and finishes. A mute while moving can
+show when he stops within two seconds.
+
+There is no reaction at app start. Pause cancels the reaction and ignores further
+changes until Resume.
+
+### Part 2 owner checks by hand
+
+1. Run `monkey-cursor-test.exe --replace`. Hold down the keyboard's volume-up key for
+   about a second: Punch should react once (the "OOH OOH AAAH!" call) and finish shortly
+   after you let go, not restart for every step. Hold volume-down the same way ("ooh ooh
+   aah…").
+2. Press the mute key: he covers his mouth. Press it again to unmute: no animation. Check
+   the Windows volume slider and taskbar volume flyout still move normally while he
+   reacts.
+3. Drag the Windows taskbar volume slider with the mouse: the same reactions follow your
+   changes (one reaction while dragging), without the slider lagging or jumping.
+4. Click a button in another app during a reaction: the click lands immediately.
+5. Pause from the tray, change the volume several times, then Resume: no reaction happens
+   while paused or on Resume; the next volume change reacts normally. Quit from the tray
+   and confirm the normal pointer is back.
+
+Automated volume evidence (changes the real system volume briefly and restores it):
+
+    python tests/volume_test.py all
+
+Writes `reports/volume-evidence.log`.
+
 ## What this build does not do yet
 
-No real volume, scroll, loading or file-drag inputs (part 2), no real Settings window
-(part 3), no welcome screen (part 4), no installer or start-with-computer (part 5), no
-update check (part 6) and no Mac support. The mouse wheel is not forwarded.
+No real scrolling, loading or file-drag inputs (the rest of part 2), no real Settings
+window (part 3), no welcome screen (part 4), no installer or start-with-computer (part 5),
+no update check (part 6) and no Mac support. The mouse wheel is not forwarded.

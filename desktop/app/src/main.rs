@@ -14,8 +14,8 @@ use std::ffi::c_void;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicU64, Ordering::*};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tauri::image::Image;
@@ -37,6 +37,16 @@ use windows_sys::Win32::UI::Input::{
     RIM_TYPEMOUSE,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::RegisterHotKey;
+use windows::core::{implement, PCWSTR};
+use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Media::Audio::Endpoints::{
+    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
+};
+use windows::Win32::Media::Audio::{
+    eMultimedia, eRender, AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator,
+};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
     MessageBoxW, RegisterClassW, ShowWindow, ICONINFO, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNOACTIVATE,
@@ -388,6 +398,174 @@ fn session_thread() {
     }
 }
 
+// ---- system volume: passive Windows Core Audio notifications ----
+// Watches the default output endpoint for master volume / mute changes, whether they come
+// from the keyboard's volume keys, the Windows volume slider or the volume flyout. It never
+// calls a setter, never intercepts input and never touches the volume bar: it only listens
+// to the endpoint's own change notifications (the same ones Windows updates on every step).
+#[implement(IAudioEndpointVolumeCallback)]
+struct VolumeCallback {
+    tx: std::sync::mpsc::Sender<i8>, // 1 = louder, -1 = softer, 0 = muted
+    level: AtomicU32,                // f32 bits of the last seen master volume
+    muted: AtomicBool,               // last seen mute state
+}
+
+impl IAudioEndpointVolumeCallback_Impl for VolumeCallback_Impl {
+    fn OnNotify(&self, pnotify: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> {
+        let Some(data) = (unsafe { pnotify.as_ref() }) else { return Ok(()); };
+        let muted = data.bMuted.as_bool();
+        let level = data.fMasterVolume;
+        if !(0.0..=1.0).contains(&level) {
+            return Ok(());
+        }
+        let prev_level = f32::from_bits(self.level.swap(level.to_bits(), SeqCst));
+        let prev_muted = self.muted.swap(muted, SeqCst);
+        // Direction comes from the real endpoint state change. Unmuting on its own has no
+        // approved animation, so it stays quiet; a volume step while muted still reacts.
+        let say = if muted && !prev_muted {
+            0
+        } else if level > prev_level + 1e-6 {
+            1
+        } else if level < prev_level - 1e-6 {
+            -1
+        } else {
+            9
+        };
+        if say != 9 {
+            let _ = self.tx.send(say);
+        }
+        Ok(())
+    }
+}
+
+#[implement(IMMNotificationClient)]
+struct DefaultDeviceWatch {
+    changed: Arc<AtomicBool>,
+}
+
+impl IMMNotificationClient_Impl for DefaultDeviceWatch_Impl {
+    fn OnDeviceStateChanged(&self, _id: &PCWSTR, _state: DEVICE_STATE) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> {
+        Ok(())
+    }
+    fn OnDefaultDeviceChanged(&self, flow: EDataFlow, _role: ERole, _id: &PCWSTR) -> windows::core::Result<()> {
+        if flow == eRender {
+            self.changed.store(true, SeqCst);
+        }
+        Ok(())
+    }
+    fn OnPropertyValueChanged(&self, _id: &PCWSTR, _key: &PROPERTYKEY) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+unsafe fn subscribe_volume(
+    enumerator: &IMMDeviceEnumerator,
+    tx: std::sync::mpsc::Sender<i8>,
+) -> Option<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)> {
+    let device = match enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
+        Ok(d) => d,
+        Err(e) => {
+            log(&format!("volume: no default output device (0x{:08x}); will retry", e.code().0));
+            return None;
+        }
+    };
+    let endpoint: IAudioEndpointVolume = match device.Activate(CLSCTX_ALL, None) {
+        Ok(e) => e,
+        Err(e) => {
+            log(&format!("volume: cannot open output volume (0x{:08x})", e.code().0));
+            return None;
+        }
+    };
+    // Baseline from the current endpoint state: startup itself must never react.
+    let baseline = endpoint.GetMasterVolumeLevelScalar()
+        .and_then(|level| endpoint.GetMute().map(|muted| (level, muted.as_bool())));
+    let (level, muted) = match baseline {
+        Ok((level, muted)) if (0.0..=1.0).contains(&level) => (level, muted),
+        Ok(_) => {
+            log("volume: invalid initial level; will retry");
+            return None;
+        }
+        Err(e) => {
+            log(&format!("volume: cannot read initial state (0x{:08x}); will retry", e.code().0));
+            return None;
+        }
+    };
+    let cb: IAudioEndpointVolumeCallback =
+        VolumeCallback { tx, level: AtomicU32::new(level.to_bits()), muted: AtomicBool::new(muted) }.into();
+    if let Err(e) = endpoint.RegisterControlChangeNotify(&cb) {
+        log(&format!("volume: register failed (0x{:08x}); will retry", e.code().0));
+        return None;
+    }
+    log(&format!("volume: watching system volume (start {level:.3}, muted={muted})"));
+    Some((endpoint, cb))
+}
+
+fn on_volume_change(app: &AppHandle, say: i8) {
+    let word = match say {
+        1 => "up",
+        -1 => "down",
+        _ => "mute",
+    };
+    if PAUSED.load(SeqCst) {
+        log(&format!("volume: detected {word} while paused (ignored)"));
+        return;
+    }
+    log(&format!("volume: detected {word}"));
+    if let Some(win) = app.get_webview_window("main") {
+        let js = format!("window.__mcVolume && window.__mcVolume({say})");
+        if let Err(e) = win.eval(js) {
+            log(&format!("volume script failed: {e}"));
+        }
+    }
+}
+
+fn volume_thread(app: AppHandle) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator = match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+            Ok(e) => e,
+            Err(e) => {
+                log(&format!("volume: cannot open audio enumerator (0x{:08x}); volume reactions off", e.code().0));
+                return;
+            }
+        };
+        let changed = Arc::new(AtomicBool::new(false));
+        let watch: IMMNotificationClient = DefaultDeviceWatch { changed: changed.clone() }.into();
+        if let Err(e) = enumerator.RegisterEndpointNotificationCallback(&watch) {
+            log(&format!("volume: device-change watch failed (0x{:08x})", e.code().0));
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<i8>();
+        let mut sub: Option<(IAudioEndpointVolume, IAudioEndpointVolumeCallback)> = None;
+        let mut last_try = Instant::now() - Duration::from_secs(10);
+        loop {
+            if changed.swap(false, SeqCst) {
+                if let Some((ep, cb)) = sub.take() {
+                    let _ = ep.UnregisterControlChangeNotify(&cb);
+                }
+                last_try = Instant::now() - Duration::from_secs(10); // resubscribe at once
+            }
+            if sub.is_none() && last_try.elapsed() >= Duration::from_secs(2) {
+                sub = subscribe_volume(&enumerator, tx.clone());
+                if sub.is_none() {
+                    last_try = Instant::now();
+                }
+            }
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(say) => on_volume_change(&app, say),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let _ = enumerator.UnregisterEndpointNotificationCallback(&watch);
+    }
+}
+
 // ---- tray icon and menu: Pause/Resume, Settings… (placeholder), Quit ----
 const TRAY_ID: &str = "main";
 const TRAY_PX: u32 = 32;
@@ -624,6 +802,8 @@ fn main() {
             }
             std::thread::spawn(hotkey_thread);
             std::thread::spawn(session_thread);
+            let volume_app = app.handle().clone();
+            std::thread::spawn(move || volume_thread(volume_app));
 
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_loop(handle, replace));

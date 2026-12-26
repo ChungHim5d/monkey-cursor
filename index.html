@@ -204,7 +204,48 @@ function startScroll(way, from = 0) {
 }
 // volume: he lays the toy flat on the ground behind him, sits and calls out, louder (say 1) or softer (say -1), or covers his mouth (say 0). VOICE seconds each
 const VOICE = 2.3, WORDS = [.3, .65, 1];   // when each word comes out
-function startVoice(say) { if (!grab && pet.dizzy >= DAZED) { pet.voice = 0; pet.say = say; pet.tap = pet.wake = pet.scroll = 9; stroll = 0; } }
+const VOICE_HOLD = 1.6, VOICE_QUIET = .3, VOICE_DIRECTION = .15;
+let systemVoice = null;
+function startVoice(say, system = false) {
+  if (grab || pet.dizzy < DAZED) return;
+  pet.voice = 0; pet.say = say; pet.wake = pet.scroll = 9; stroll = 0;
+  if (!system) pet.tap = 9;
+}
+function startSystemVoice(say) {
+  if (grab || pet.dizzy < DAZED || ![-1, 0, 1].includes(say)) return false;
+  if (!systemVoice || pet.voice >= VOICE) {
+    startVoice(say, true);
+    systemVoice = {last: clock, direction: say, since: clock, repeated: false, moving: false, seatUntil: 0};
+    return true;
+  }
+  if (say === 0) pet.say = 0;
+  if (say !== systemVoice.direction) {
+    systemVoice.direction = say;
+    systemVoice.since = clock;
+  }
+  systemVoice.last = clock;
+  systemVoice.repeated = say !== 0;
+  return false;
+}
+function advanceSystemVoice(dt, moving) {
+  const reaction = systemVoice;
+  if (reaction.direction !== pet.say && clock - reaction.since >= VOICE_DIRECTION) pet.say = reaction.direction;
+  if (reaction.moving && !moving) reaction.seatUntil = clock + .6;
+  reaction.moving = moving;
+  const quiet = clock - reaction.last, settling = clock < reaction.seatUntil;
+  if (!pet.say && moving) {
+    if (quiet >= 2) pet.voice = VOICE;
+    return;
+  }
+  if (reaction.repeated || settling) {
+    if (quiet >= VOICE_QUIET && !settling) pet.voice = VOICE;
+    else {
+      // Short bursts finish the words during the quiet interval without replaying them.
+      const finalWord = reaction.repeated ? VOICE_HOLD * ease((quiet - VOICE_DIRECTION) / .13) : 0;
+      pet.voice = max(pet.voice, min(VOICE_HOLD, pet.voice + dt), finalWord);
+    }
+  } else pet.voice += dt;
+}
 function startDizzy() {
   if (grab) return;
   if (goal.slow) { goal.x = pet.x; goal.y = pet.y; goal.tap = false; }   // he stops walking to a finger, but never leaves a mouse
@@ -248,7 +289,10 @@ function update(dt) {
   pet.vx = mix(pet.vx, (pet.x - ox) / dt, k); pet.vy = mix(pet.vy, (pet.y - oy) / dt, k);
   const speed = hypot(pet.vx, pet.vy);
   if (speed > 25) { if (idle > 5 && pet.rest > .99 && !goal.slow && !grab && !still) pet.wake = 0; idle = 0; }
-  const calling = (pet.voice += dt) < VOICE && speed <= 25 && !busy && !grab && pet.tap > .6;
+  if (pet.voice >= VOICE) systemVoice = null;
+  const movingVoice = systemVoice && (speed > 25 || far > 2);
+  if (systemVoice) advanceSystemVoice(dt, movingVoice); else pet.voice += dt;
+  const calling = pet.voice < VOICE && speed <= 25 && !movingVoice && !busy && !grab && pet.tap > .6;
   const quick = hurry || busy || speed > 25, posed = calling || pet.down > .25 && !quick;   // he keeps the pose until the toy is nearly back
   pet.call += Math.sign(posed - pet.call) * min(Math.abs(posed - pet.call), dt * (pet.tap < .5 ? 9 : 5));
   if (calling) idle = 1.7;   // seated

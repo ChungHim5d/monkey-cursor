@@ -119,7 +119,8 @@ Also reported by the owner on 2026-12-26: the display scaling hand test passed s
 Work on one numbered part at a time, in order. The checker checks each part once. The owner then tries it. Wait for explicit owner approval before committing that part or starting the next. Commit each approved part separately. Step E remains locked until the owner approves Step D.
 
 1. Build the approved tray icon and menu with Pause/Resume, Settings and Quit. **APPROVED 2026-12-26** after the owner's hand test. Paused Punch's animation and click handling stop completely; Resume starts fresh without replaying old clicks.
-2. Connect real inputs in order — volume up, volume down, mute, scrolling, loading, then confirmed file drags only.
+2. Connect real inputs in order — volume up, volume down, mute, scrolling, loading, then confirmed file drags only. **Volume APPROVED** after the owner's hand test.
+   **Known, minor:** After fast mouse movement, Punch may not sit before the reaction ends. A single volume-down after volume-up can show the last word briefly. Mute while moving remains unverified because the checker case was invalid.
 3. Implement all approved settings and defaults from Step B, including instant **My pointer** changes without restarting and all **Use my normal pointer when...** switches. Settings opens only one window. If another program is already using Ctrl+Alt+Shift+M, the tray menu hides the Quit shortcut hint.
 4. Show the approved **Remembering Punch** welcome on first launch.
 5. Add the approved app icon, Windows installer and start-with-computer behaviour.
