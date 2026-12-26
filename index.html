@@ -63,6 +63,12 @@ const ground = ([x, y, z]) => [x, y * cos(PITCH) - z * sin(PITCH), z * cos(PITCH
 
 // ---- drawing: every part goes in a list, then far to near ----
 let parts;
+const desktop = window.monkeyCursorDesktop === true;
+let desktopButtons = 0, drawDesktopBurst = null;
+function drawBurst(ctx, x, y, b) {
+  ctx.strokeStyle = `rgba(201,90,18,${1 - b})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) { const a = i * PI / 3 + .3, r = 11 + b * 8; ctx.beginPath(); ctx.moveTo(x + cos(a) * r, y + sin(a) * r); ctx.lineTo(x + cos(a) * (r + 5), y + sin(a) * (r + 5)); ctx.stroke(); }
+}
 const part = (d, fn) => parts.push([d, fn]);
 function disc(q, r, col) { g.fillStyle = col; g.beginPath(); g.arc(q[0], -q[1], r, 0, 7); g.fill(); }
 function line(qs, w, col, solid) {
@@ -214,7 +220,7 @@ function update(dt) {
   }
   const was = pet.dizzy, dizzy = (pet.dizzy += dt) < DAZED, turning = pet.dizzy < 0, dazed = dizzy && pet.dizzy > DROP;
   const waking = (pet.wake += dt) < WOKEN, climbing = (pet.scroll += dt) < HANG, away = climbing || pet.set > 0, busy = dizzy || waking || away;
-  if (busy) idle = 0;
+  if (busy || desktopButtons) idle = 0;
   pet.lay = waking && pet.wake > 0 && pet.wake < PICK + .25 ? 1 : max(0, pet.lay - dt * 2.2);   // the toy stays on the ground until he picks it up
   const hurry = pet.tap < .5 || dizzy || grab, was0 = pet.high;   // a click, a file or a dizzy spell brings the toy straight back
   if (climbing) {
@@ -231,7 +237,8 @@ function update(dt) {
   pet.rope += pet.high - was0 + (climbing && !still && pet.high === TOP ? dt * mix(110, -260, pet.slide) : 0);
   pet.daze += Math.sign(dazed - pet.daze) * min(Math.abs(dazed - pet.daze), dt * 4);
   const dx = goal.x - pet.x, dy = goal.y - pet.y, far = hypot(dx, dy), ox = pet.x, oy = pet.y;
-  const go = grab && !got ? min(far, 1100 * dt) : goal.slow ? min(far, (pet.running ? 600 : pet.mode === 'hug' ? 300 : 230) * dt) : far * (1 - Math.exp(-dt * 30));   // a mouse is followed closely, a finger is walked to
+  const followRate = !desktop || desktopButtons || pet.tap < .5 ? 30 : 11;
+  const go = grab && !got ? min(far, 1100 * dt) : goal.slow ? min(far, (pet.running ? 600 : pet.mode === 'hug' ? 300 : 230) * dt) : far * (1 - Math.exp(-dt * followRate));   // a mouse is followed closely, a finger is walked to
   if (far > .01) { pet.x += dx / far * go; pet.y += dy / far * go; }
   if (grab && !got && far < 3) { got = true; if (pet.drag < .1) pet.trail = [88, -18]; }
   if (got) { idle = 0; file.x = pet.x - grab[0]; file.y = pet.y - grab[1]; }
@@ -254,7 +261,7 @@ function update(dt) {
   if (jogging) idle = .6;   // on his feet, never asleep
   pet.walk = mix(pet.walk, still ? 0 : dizzy ? turning * .5 : waking || away ? 0 : jogging ? 1 : ease((speed - 15) / 120), 1 - Math.exp(-dt * 12));
   pet.step += dt * 2 * PI * (jogging ? 2 : min(2.6, .9 + speed / 260)) * (pet.walk > .02);
-  pet.tap += dt;
+  pet.tap = desktopButtons && pet.tap < .5 ? min(.24, pet.tap + dt) : pet.tap + dt;   // hold the contact pose until release
   if (!busy && !pet.moving && pet.walk > .3 && speed > 15) {   // each time he sets off he swaps walking style
     pet.moving = true; pet.mode = stroll > 0 ? lap : WALKS[(WALKS.indexOf(pet.mode) + 1) % 3];
     pet.along = pet.vx > 0 ? 0 : PI;
@@ -415,11 +422,9 @@ function draw() {
     for (const [col, turn] of [['#c9d6bd', 7], [ORD, 2]]) { g.strokeStyle = col; g.beginPath(); g.arc(0, 2 - r, r, a, a + turn); g.stroke(); }
   }
   parts.sort((a, b) => a[0] - b[0]).forEach(p => p[1]());
-  if (T > .16 && T < .46) {   // little burst where he hits
-    const b = (T - .16) / .3; g.strokeStyle = `rgba(201,90,18,${1 - b})`; g.lineWidth = 3; g.lineCap = 'round';
-    for (let i = 0; i < 6; i++) { const a = i * PI / 3 + .3, r = 11 + b * 8; g.beginPath(); g.moveTo(SPOT[0] + cos(a) * r, SPOT[1] + sin(a) * r); g.lineTo(SPOT[0] + cos(a) * (r + 5), SPOT[1] + sin(a) * (r + 5)); g.stroke(); }
-  }
-  if (reach < .1 && lie * (1 - E) < .5) { g.fillStyle = '#fff'; g.beginPath(); g.arc(...SPOT, 5, 0, 7); g.fill(); g.fillStyle = ORD; g.beginPath(); g.arc(...SPOT, 3.2, 0, 7); g.fill(); }
+  if (!desktop && T > .16 && T < .46) drawBurst(g, ...SPOT, (T - .16) / .3);   // little burst where he hits
+  if (!desktop && reach < .1 && lie * (1 - E) < .5) { g.fillStyle = '#fff'; g.beginPath(); g.arc(...SPOT, 5, 0, 7); g.fill(); g.fillStyle = ORD; g.beginPath(); g.arc(...SPOT, 3.2, 0, 7); g.fill(); }
+  drawDesktopBurst?.();
   if (lie > .9 && E < .5) for (let i = 0; i < 3; i++) {
     const z = still ? (i + .5) / 3 : (clock * .3 + i / 3) % 1;
     g.globalAlpha = sin(z * PI); g.fillStyle = '#4a5a3a'; g.font = `700 ${11 + z * 12}px system-ui`; g.fillText('z', 30 + z * 24 + sin(z * 6) * 3, -80 - z * 44); g.globalAlpha = 1;
@@ -449,7 +454,7 @@ function shake(e) {   // four quick reversals of more than 60px, in any directio
   at = p; flips = grab || pet.dizzy < DAZED ? [] : flips.filter(t => e.timeStamp - t < 800);
   if (flips.length > 3) startDizzy();
 }
-addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { shake(e); stroll = 0; goal.x = e.clientX; goal.y = e.clientY; goal.slow = false; } else if (!onButton(e)) { stroll = 0; goal.x = e.clientX; goal.y = e.clientY; } });
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { if (!desktop || (pet.tap >= .5 && !desktopButtons)) shake(e); stroll = 0; goal.x = e.clientX; goal.y = e.clientY; goal.slow = false; } else if (!onButton(e)) { stroll = 0; goal.x = e.clientX; goal.y = e.clientY; } });
 addEventListener('pointerdown', e => {
   pet.dizzy = pet.wake = pet.scroll = pet.voice = 9;   // a press always wins
   if (onButton(e) && e.pointerType !== 'mouse') return;

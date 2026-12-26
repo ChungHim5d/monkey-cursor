@@ -36,23 +36,22 @@ Punch himself is finished: reuse `update()` and `draw()` from `index.html` and d
 
 | Step | What | Who | Can start when | Status |
 |---|---|---|---|---|
-| A | Technical plan | planner | now | TODO |
+| A | Technical plan | planner | now | APPROVED |
 | B | How the app looks | designer | now, alongside A | TODO |
-| C | Small Windows test | coder | owner approves A | LOCKED |
+| C | Small Windows test | coder | owner approves A | UNLOCKED |
 | D | Build the Windows app | coder | owner approves B and C | LOCKED |
 | E | Mac version | coder | owner approves D | LOCKED |
 
-The coder does nothing until the owner approves the step before it.
+Only Step C is open to the coder. B continues independently. Wait for the owner at each approval gate above.
 
 ### Step A: technical plan (no code)
-Discuss with the owner, then write the answers here:
-1. Which app framework, comparing size, memory use and how well it does a see-through window that clicks pass through.
-2. How to hide the normal pointer safely, so it always comes back after a quit, crash or freeze.
-3. How to detect clicks, scrolling, volume keys, real file drags and a busy computer.
-4. How to detect each switch in the table below. For screenshots and sharing, check first whether the app can leave its own window out of captures.
-5. Several monitors, display scaling, and whether anti-cheat systems may object to the window or to reading the mouse.
+Owner approved 2026-12-26. Final name **Monkey Cursor**. Sizes **small, medium and large**. Windows emergency quit **Ctrl+Alt+Shift+M**. Mac shortcut undecided.
 
-Say plainly when something cannot be done reliably on Windows or Mac. Do not guess.
+1. Use [Tauri](https://v2.tauri.app/reference/javascript/api/namespacewindow/) for Step C only. Its system webview avoids bundling Chromium as [Electron](https://www.electronjs.org/docs/latest/api/browser-window/) does. Both offer transparent windows and click-through controls. Separate native apps would require two implementations. Actual package size, memory advantage and click-through behaviour remain unverified.
+2. Aim for pointer replacement. Avoid persistent cursor scheme changes. Keep the normal pointer visible until the independent watcher is ready and the [global shortcut](https://learn.microsoft.com/en-us/windows/desktop/api/winuser/nf-winuser-registerhotkey) registers. If registration conflicts or reliable recovery cannot be demonstrated, show Punch beside the normal pointer. This fallback allows release. Report failed replacement checks explicitly. No shortcut guarantees recovery during a system freeze.
+3. Plan passive mouse button and wheel events, system volume and mute changes, and recognised busy cursor shapes. Only animate confirmed file drags. Ignore ambiguous drags. Universal file identification, busy detection and Mac input permissions still need testing.
+4. Keep the switch defaults below. Use foreground app identity for chosen apps, power status for battery saver and key activity without recording text for typing. Estimate games and video from full-screen state and app identity. Use available recording, sharing and presentation signals. These are best effort with manual Pause. [Windows capture exclusion](https://learn.microsoft.com/en-gb/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity) can omit the overlay in supported captures but cannot itself restore the local pointer. [Apple advises against relying on window sharing flags](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none). Universal detection and exclusion are not established.
+5. Map the real pointer to `SPOT` using each display's origin and scale. Check app-hidden cursors separately from our own suppression. Avoid injection and input interception. Anti-cheat acceptance and reliable hidden-cursor detection across both platforms are not established.
 
 ### Step B: how the app looks (design only)
 The designer makes one clickable mock-up, `docs/app-design.html`. It does not touch `index.html`.
@@ -81,12 +80,24 @@ OFF means Punch stays visible. Always, with no switch:
 - Punch hides whenever a game or app hides the pointer itself.
 
 ### Step C: small Windows test
-Punch follows the real mouse across the desktop, clicks pass through him, and a shortcut quits and restores the pointer. Nothing else. Stop and let the owner try it.
+**CODE - Coder**. Windows Tauri test only. Put the app and watcher in `desktop/` and checks in `tests/`. Read `AGENTS.md` first. Reuse `index.html` and its unchanged `update()`, `draw()` and `SPOT`. Keep the Step B mock-up and approved art untouched. No full app, settings or Mac work.
 
-### Still to ask the owner (suggestions, not decided)
-- Sizes: small, medium, large?
-- Which shortcut always brings the normal pointer back?
-- Is "Monkey Cursor" the final name?
+Build a transparent, always-on-top, click-through overlay that follows the real mouse. Start with the normal pointer visible. A small separate watcher must detect both process exit and a stalled animation heartbeat, restore the pointer independently and prevent a resumed Punch from hiding it again without a fresh safety check.
+
+Mandatory pass checks. Record observed results and mark missing evidence as untested.
+1. Crash Punch and separately freeze it while its process remains alive. Verify the watcher restores the normal pointer in both cases. End Punch in Task Manager and time restoration. It must take **2 seconds or less**.
+2. Verify the normal pointer returns after ordinary Quit, after **Ctrl+Alt+Shift+M** and after Windows sign-out and sign-in. Arrange the sign-out check with the owner to protect open work.
+3. Click known targets through Punch. The underlying app must receive each click exactly where the paw points. Check changed display scaling, a second monitor, and crossing between differently scaled displays. Record scales and any offset.
+4. Report measured memory and CPU use both idle and walking, including the watcher and associated webview processes. State the measurement method. No performance threshold was specified.
+5. Run `python tests/check.py` and inspect `docs/poses.png` in all eight directions for clipping.
+
+If recovery fails or is unverified, leave the normal pointer visible beside Punch and report the gap. A visible pointer alone does not prove restoration. Give the owner the test build path and simple steps to launch, click, quit, verify recovery and try the fallback if needed. **Stop for owner review.** D requires approval of both B and C. E requires approval of D.
+
+#### Step C retry and independent recheck
+1. **CODE - Coder**. In `tests/desktop_test.py`, reproduce the freeze delay against the current build. Compare target receipt times with Punch absent, running, suspended and resumed in default and `--replace` modes. Time repeated clicks from before dispatch, including during suspension before and after watcher recovery. Pass only if each reaches the target once and promptly, with no repeatable added delay over baseline.
+2. In `desktop/app/src/main.rs`, remove the global low-level mouse hook in both modes. Try passive Windows Raw Input for button transitions. Preserve the ordered queue and bridge, logical button swaps, watcher and shortcut. Keep the normal pointer visible if observation fails. Do not fall back to sampled button levels or another blocking hook.
+3. Independently repeat the timing and recovery checks on the same build. Verify quick and batched taps for all three buttons, swapped buttons and taps after resume. Distinguish synthetic input from physical mouse and touchpad evidence. Measure both rendered hands and the toy paw at contact without the marker. Reject missing canvas and separate 6 px hand and toy shifts. Check moving and settled contact across displays.
+4. Refresh the report with the mandatory checks above, including walking resources, live scaling, Task Manager End task, actual shortcut and owner-coordinated sign-out/sign-in. Label summed working sets separately from private memory. Keep C open pending independent results and owner review.
 
 ## Log
 One line per finished move: date, move, what was decided.
