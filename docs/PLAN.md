@@ -31,7 +31,62 @@ Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
 Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running. Waking up. Right click. Middle click. Scrolling. Loading. Volume up, volume down and mute.
 
 ## Now: Stage 2, desktop app
-UNLOCKED on 2026-12-26. Not planned yet: the planner still has to discuss the app with the owner, then writes the Stage 2 steps here.
+UNLOCKED on 2026-12-26. Windows first, then Mac.
+Punch himself is finished: reuse `update()` and `draw()` from `index.html` and do not redesign him.
+
+| Step | What | Who | Can start when | Status |
+|---|---|---|---|---|
+| A | Technical plan | planner | now | TODO |
+| B | How the app looks | designer | now, alongside A | TODO |
+| C | Small Windows test | coder | owner approves A | LOCKED |
+| D | Build the Windows app | coder | owner approves B and C | LOCKED |
+| E | Mac version | coder | owner approves D | LOCKED |
+
+The coder does nothing until the owner approves the step before it.
+
+### Step A: technical plan (no code)
+Discuss with the owner, then write the answers here:
+1. Which app framework, comparing size, memory use and how well it does a see-through window that clicks pass through.
+2. How to hide the normal pointer safely, so it always comes back after a quit, crash or freeze.
+3. How to detect clicks, scrolling, volume keys, real file drags and a busy computer.
+4. How to detect each switch in the table below. For screenshots and sharing, check first whether the app can leave its own window out of captures.
+5. Several monitors, display scaling, and whether anti-cheat systems may object to the window or to reading the mouse.
+
+Say plainly when something cannot be done reliably on Windows or Mac. Do not guess.
+
+### Step B: how the app looks (design only)
+The designer makes one clickable mock-up, `docs/app-design.html`. It does not touch `index.html`.
+Show it to the owner one part at a time and wait for approval of each:
+1. **App icon:** Punch's face, still clear at 16 px.
+2. **Tray icon and menu** (menu bar on Mac): Pause, Settings, Quit.
+3. **Settings window:** his size, which walks he uses, volume reactions, start with the computer, and the switches below.
+4. **Welcome screen:** first launch only. Shows how to pause and quit. On Mac it also asks for permissions.
+5. **Pointer hints:** a tiny symbol beside his paw when the normal pointer would be a text line, link hand or resize arrow.
+
+Style: minimal, clean, matching Punch's flat rounded look. Light and dark. Not copied from the cat cursor app.
+
+### Switches: "Use my normal pointer when..."
+| Switch | Default |
+|---|---|
+| Playing a full-screen game | OFF |
+| Taking a screenshot or recording | OFF |
+| Watching full-screen video | ON |
+| Sharing the screen or presenting | ON |
+| Using apps I choose | empty list |
+| On battery saver | ON |
+| Typing | OFF |
+
+OFF means Punch stays visible. Always, with no switch:
+- Normal pointer on Windows security prompts and the lock screen, and after a crash or freeze.
+- Punch hides whenever a game or app hides the pointer itself.
+
+### Step C: small Windows test
+Punch follows the real mouse across the desktop, clicks pass through him, and a shortcut quits and restores the pointer. Nothing else. Stop and let the owner try it.
+
+### Still to ask the owner (suggestions, not decided)
+- Sizes: small, medium, large?
+- Which shortcut always brings the normal pointer back?
+- Is "Monkey Cursor" the final name?
 
 ## Log
 One line per finished move: date, move, what was decided.
