@@ -37,12 +37,12 @@ Punch himself is finished: reuse `update()` and `draw()` from `index.html` and d
 | Step | What | Who | Can start when | Status |
 |---|---|---|---|---|
 | A | Technical plan | planner | now | APPROVED |
-| B | How the app looks | designer | now, alongside A | TODO |
-| C | Small Windows test | coder | owner approves A | UNLOCKED |
-| D | Build the Windows app | coder | owner approves B and C | LOCKED |
+| B | How the app looks | designer | now, alongside A | APPROVED |
+| C | Small Windows test | coder | owner approves A | APPROVED |
+| D | Build the Windows app | coder | owner approves B and C | UNLOCKED (Windows only) |
 | E | Mac version | coder | owner approves D | LOCKED |
 
-Only Step C is open to the coder. B continues independently. Wait for the owner at each approval gate above.
+Only Step D is open to the coder. Follow its part-by-part approval gates below.
 
 ### Step A: technical plan (no code)
 Owner approved 2026-12-26. Final name **Monkey Cursor**. Sizes **small, medium and large**. Windows emergency quit **Ctrl+Alt+Shift+M**. Mac shortcut undecided.
@@ -56,11 +56,14 @@ Owner approved 2026-12-26. Final name **Monkey Cursor**. Sizes **small, medium a
 ### Step B: how the app looks (design only)
 The designer makes one clickable mock-up, `docs/app-design.html`. It does not touch `index.html`.
 Show it to the owner one part at a time and wait for approval of each:
-1. **App icon:** Punch's face, still clear at 16 px.
-2. **Tray icon and menu** (menu bar on Mac): Pause, Settings, Quit.
-3. **Settings window:** his size, which walks he uses, volume reactions, start with the computer, and the switches below.
-4. **Welcome screen:** first launch only. Shows how to pause and quit. On Mac it also asks for permissions.
-5. **Pointer hints:** a tiny symbol beside his paw when the normal pointer would be a text line, link hand or resize arrow.
+1. **App icon:** APPROVED 2026-12-26, "Just Punch": his whole head with ears, no background. 16 and 24 px use the simpler drawing. Both are in `docs/app-design.html` (`#a` and `#a-small`).
+2. **Tray icon and menu** (menu bar on Mac): Pause, Settings, Quit. APPROVED 2026-12-26 as shown in `docs/app-design.html`, with full-colour Punch on Mac too.
+3. **Settings window:** his size, which walks he uses, volume reactions, start with the computer, and the switches below. APPROVED 2026-12-26 as shown in `docs/app-design.html`, with apple switches.
+   - **My pointer**, new, at the top of the window. Design APPROVED 2026-12-26 as shown in `docs/app-design.html`. Not implemented in the app yet. One choice, and switching takes effect immediately, with no restart:
+     - **Red dot** (default): Punch replaces the arrow and chases the dot.
+     - **My normal pointer**: the user's pointer is unchanged. Punch follows beside it, with no red dot.
+4. **Welcome screen:** first launch only. Shows how to pause and quit. On Mac it also asks for permissions. APPROVED 2026-12-26 as shown in `docs/app-design.html`, with the words remembering Punch.
+5. **Pointer hints:** a tiny symbol beside his paw when the normal pointer would be a text line, link hand or resize arrow. APPROVED 2026-12-26 as shown in `docs/app-design.html`. The owner subsequently replaced the orange hints on Windows with the native shapes specified in Step D.
 
 Style: minimal, clean, matching Punch's flat rounded look. Light and dark. Not copied from the cat cursor app.
 
@@ -93,11 +96,50 @@ Mandatory pass checks. Record observed results and mark missing evidence as unte
 
 If recovery fails or is unverified, leave the normal pointer visible beside Punch and report the gap. A visible pointer alone does not prove restoration. Give the owner the test build path and simple steps to launch, click, quit, verify recovery and try the fallback if needed. **Stop for owner review.** D requires approval of both B and C. E requires approval of D.
 
-#### Step C retry and independent recheck
+#### Step C owner's hand test, 2026-12-26
+Reported by the owner, using `--replace`. All six passed:
+1. One red dot, with Punch chasing it.
+2. Every click lands exactly.
+3. Clicks feel instant.
+4. The little burst shows at the click.
+5. Dragging and double-click work.
+6. The arrow returns after the shortcut and after Task Manager End task. No time was reported.
+
+Also reported by the owner on 2026-12-26: the display scaling hand test passed smoothly. The scales used were not reported.
+
+2026-12-26 — The owner reported that the normal pointer returned after Windows sign-out and sign-in. The owner approved Step C. The "My pointer" design remains approved.
+
+#### Step C retry and independent recheck (historical instructions)
 1. **CODE - Coder**. In `tests/desktop_test.py`, reproduce the freeze delay against the current build. Compare target receipt times with Punch absent, running, suspended and resumed in default and `--replace` modes. Time repeated clicks from before dispatch, including during suspension before and after watcher recovery. Pass only if each reaches the target once and promptly, with no repeatable added delay over baseline.
 2. In `desktop/app/src/main.rs`, remove the global low-level mouse hook in both modes. Try passive Windows Raw Input for button transitions. Preserve the ordered queue and bridge, logical button swaps, watcher and shortcut. Keep the normal pointer visible if observation fails. Do not fall back to sampled button levels or another blocking hook.
 3. Independently repeat the timing and recovery checks on the same build. Verify quick and batched taps for all three buttons, swapped buttons and taps after resume. Distinguish synthetic input from physical mouse and touchpad evidence. Measure both rendered hands and the toy paw at contact without the marker. Reject missing canvas and separate 6 px hand and toy shifts. Check moving and settled contact across displays.
-4. Refresh the report with the mandatory checks above, including walking resources, live scaling, Task Manager End task, actual shortcut and owner-coordinated sign-out/sign-in. Label summed working sets separately from private memory. Keep C open pending independent results and owner review.
+4. Refresh the report with the mandatory checks above, including walking resources, live scaling, Task Manager End task, actual shortcut and owner-coordinated sign-out/sign-in. Label summed working sets separately from private memory.
+
+### Step D: full Windows app
+Work on one numbered part at a time, in order. The checker checks each part once. The owner then tries it. Wait for explicit owner approval before committing that part or starting the next. Commit each approved part separately. Step E remains locked until the owner approves Step D.
+
+1. Build the approved tray icon and menu with Pause/Resume, Settings and Quit.
+2. Connect real inputs in order — volume up, volume down, mute, scrolling, loading, then confirmed file drags only.
+3. Implement all approved settings and defaults from Step B, including instant **My pointer** changes without restarting and all **Use my normal pointer when...** switches.
+4. Show the approved **Remembering Punch** welcome on first launch.
+5. Add the approved app icon, Windows installer and start-with-computer behaviour.
+6. After the owner chooses the GitHub repository, implement the startup update check specified below.
+
+In **Red dot** mode preserve the normal Windows text, hand and resize cursor shapes whenever applicable. These replace the orange pointer hints. Keep clicks exactly at the real click point in both modes. Restore the normal pointer on Pause, selection of **My normal pointer**, Quit, emergency shortcut, crash or freeze. Preserve Step C recovery safeguards.
+
+### Steps D and E: updates for the full Windows and Mac apps
+Owner approved this requirement for the full apps only. It applies to Step D part 6 and later to Step E.
+
+- At startup, check the owner's published GitHub releases in the background without delaying launch.
+- If a newer release is available, show a pop-up with **Update** and **Later**. Download the update and begin installation only if the user chooses **Update**. Choosing **Later** or dismissing the pop-up does neither.
+- Verify the update's authenticity before installation. If verification fails or cannot be completed, do not install it.
+- If offline or the check fails, let the app start and run normally without interrupting the user.
+
+The GitHub repository and signing arrangements remain undecided.
+
+## Decisions
+- 2026-12-26, Step C was initially kept open for passive button observation because the hook delayed clicks during suspension in both modes and polling missed quick taps (`checks/report_stepC_recheck2.md`, `checks/report_stepC_recheck.md`).
+- 2026-12-26, the owner reported successful pointer restoration after sign-out/sign-in and approved Step C, unlocking Step D for Windows only. Step E remains locked.
 
 ## Log
 One line per finished move: date, move, what was decided.
@@ -110,3 +152,9 @@ One line per finished move: date, move, what was decided.
 - 2026-12-26, scrolling: he climbs or slides on a vine and stays on the pointer while the ground sinks away. The owner chose to let him leave the toy at the foot of the vine and fetch it when scrolling stops, about half a second after the last turn of the wheel. A click brings it straight back. Also fixed: tapping during the dizzy spin on a freshly opened page made the toy disappear.
 - 2026-12-26, loading: he jogs in a loading ring with the toy on his back. A first version, rocking the toy with music notes, was rejected because the owner wanted a loading symbol. He still follows the pointer, clicks and scrolls while loading. A web page cannot tell when the computer is busy, so for now only the Loading button plays it, for 8 seconds.
 - 2026-12-26, volume up, volume down and mute: added by the owner. In a first version the toy sat upright against his side; the owner wanted it lying completely flat, with no clipping. About 2.3 seconds each; a click interrupts it. A web page cannot read the system volume or reliably see the volume keys, so for now only the buttons play them, and the word size shows the direction, not the level.
+- 2026-12-26, app icon: the owner chose "Just Punch" from three options. The others were "Peeking over" and "Close-up".
+- 2026-12-26, tray icon and menu: approved as shown. Paused turns him grey with his eyes shut, and Pause becomes Resume. The Mac menu bar icon stays in full colour.
+- 2026-12-26, settings: approved as shown, with chubby lettering and switches where an apple rolls across. Apples replaced bananas because Punch likes apples. Starting choices: medium, all three walks on, volume reactions on, start with the computer off. Small is 70% and large 140% of his current size. If every walk is off, he hugs the toy.
+- 2026-12-26, welcome: approved with a tribute, "Remembering Punch", in the owner's words: beloved Punch has passed away, we all love him, and we hope the app helps people remember him. It shows how to pause and quit, and asks for permissions on Mac. The Mac permission names still need testing.
+- 2026-12-26, pointer hints: approved as shown. A text line, a link hand and four resize arrows, orange with a white edge, just above his click dot and never covering it. This completes Step B, the app design.
+- 2026-12-26, My pointer: the owner approved this new setting's design, with Red dot as the default and My normal pointer as the other choice. Design only, not implemented yet.
