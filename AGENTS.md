@@ -18,6 +18,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 ## Design the owner has approved. Do not change it unasked
 - Simple, flat, rounded cartoon. Not pixel art, not realistic, no outline around him.
 - Punch: grey-brown fur, peach face, dot eyes, two small ears half covered by fur.
+- Punch's body: slightly pear-shaped. Arms and legs are soft and chubby, full at the shoulder and thigh and slimmer at the end, in the same colour as his body. Big hands with a thumb, long feet with a separate big toe. Never thin sticks or a different limb colour.
 - The toy: an orange orangutan, bigger than Punch when stretched out. It never leaves him.
 - No heart. (An earlier version had one and it was removed.)
 - Three walks, all kept: drag (toy pulled along the ground behind him), carry (toy held level across his body), hug.
@@ -31,6 +32,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 ## How the code works
 - He is a 3D skeleton drawn flat. Points are [x = his side, y = up, z = the way he faces]. `view()` turns them for the screen.
 - `parts` collects every shape with a depth, then draws far to near. The last argument of `bone`, `boneAt`, `ball` and `ballAt` nudges that depth.
+- `limb()`, `hand()` and `foot()` draw his arms and legs in every pose. Use them for new moves; do not draw his limbs with `bone()`.
 - `update(dt)` moves the state. `draw()` paints one frame. Keep them separate.
 - `pet.drag`, `pet.carry`, `pet.rest` and `pet.hold` run from 0 to 1 and blend the poses. In `draw()`, `both(hug, drag, carry, pillow)` gives each point of the toy its place in all four.
 - `SPOT` is the click point relative to his feet. The pointer, his tapping paw and a held file all meet there, so keep it exact.

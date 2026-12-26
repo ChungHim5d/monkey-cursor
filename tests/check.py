@@ -49,6 +49,30 @@ def mouse(browser):
     says(page, "Zzz")
 
 
+def shake(browser):
+    page = open_page(browser, viewport={"width": 900, "height": 600})
+    dizzy = lambda: page.evaluate("pet.dizzy < DAZED")
+    sweep = lambda pause: [(page.mouse.move(x, 300), page.wait_for_timeout(pause)) for x in [350, 550] * 4]
+    sweep(300)
+    assert not dizzy(), "slow back and forth made him dizzy"
+    page.evaluate("grab = [0, 0]")
+    sweep(20)
+    assert not dizzy(), "dizzy while holding a file"
+    page.evaluate("drop(); file.x = file.y = 20")
+    page.wait_for_timeout(900)
+    sweep(20)
+    says(page, "Dizzy")
+    page.mouse.move(620, 320)
+    page.wait_for_timeout(400)
+    x, y = page.evaluate("[pet.x, pet.y]")
+    assert abs(x - 620) < 1 and abs(y - 320) < 1, "dizzy moved him off the pointer"
+    page.wait_for_function("pet.dizzy > DAZED + .6")
+    rest, daze, drag = page.evaluate("[pet.rest, pet.daze, pet.drag]")
+    assert rest == daze == drag == 0, "not back to normal after dizzy"
+    page.mouse.click(620, 320)
+    says(page, "Tap!")
+
+
 def touch(browser):
     page = open_page(browser, viewport={"width": 390, "height": 700}, has_touch=True, is_mobile=True)
     page.touchscreen.tap(80, 500)
@@ -63,7 +87,7 @@ def touch(browser):
         page.wait_for_timeout(14)
     send("touchEnd")
     near(page, fx + 120, fy + 150)
-    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("tap", "Tap!"), ("sleep", "Zzz")]:
+    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("tap", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
 
@@ -96,6 +120,19 @@ def poses(browser):
     keep("sit")
     step("idle = 5", 180)
     keep("sleep")
+    step("idle = 0", 60)
+    step("startDizzy()", 20)
+    keep("dizzy wobble")
+    for name, dx, dy in DIRS:   # the one spin passes every direction
+        yaw = page.evaluate(f"Math.atan2({dx}, {dy})")
+        step(f"startDizzy(); while (pet.dizzy < SPIN || Math.abs(wrap(pet.yaw - {yaw})) > .12) {{ update(1 / 240); if (pet.dizzy > SIT) throw Error('never faced {name}'); }}", 0)
+        keep(f"dizzy spin {name}")
+    step("while (pet.dizzy < SIT + .2) update(1 / 60)", 0)
+    keep("dizzy thud")
+    step("", 30)
+    keep("dizzy sit")
+    step("", 60)
+    keep("after dizzy")
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")
     for i, shot in enumerate(shots):
@@ -107,6 +144,7 @@ def poses(browser):
 with sync_playwright() as p:
     browser = p.chromium.launch()
     mouse(browser)
+    shake(browser)
     touch(browser)
     poses(browser)
     browser.close()

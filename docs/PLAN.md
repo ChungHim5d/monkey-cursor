@@ -9,7 +9,7 @@ Do one move at a time, in this order unless the owner picks another.
 
 | # | Move | Happens when | Starting idea (not approved yet) | Status |
 |---|---|---|---|---|
-| 1 | Dizzy | the mouse is shaken fast | he wobbles, spins and sits down hard, toy flopping about | TODO |
+| 1 | Dizzy | the mouse is shaken fast | NO spin, the owner did not like it. New idea: he sways, head rolling, knees go weak, then he plops onto his bottom | ASK OWNER |
 | 2 | Running | the mouse moves fast | leans far forward, big steps, toy flying out behind him | TODO |
 | 3 | Waking up | the mouse moves after he slept | sits up, rubs an eye, stretches, picks up the toy | TODO |
 | 4 | Right click | right mouse button | his other hand taps, so it looks different from left click | TODO |
@@ -26,7 +26,7 @@ Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
 5. Once he approves: set APPROVED here, add the move to the approved list in `AGENTS.md`, then start the next one.
 
 ### Already approved
-Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file.
+Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file.
 
 ## Later: Stage 2, desktop app
 LOCKED until the owner says "design finalised". All six moves being approved does not unlock it by itself.
@@ -34,3 +34,4 @@ Then the planner discusses the app with the owner and writes the Stage 2 steps h
 
 ## Log
 One line per finished move: date, move, what was decided.
+- 2026-12-26, body redesign: thin stick limbs replaced with soft, chubby ones in his body colour. Face, head, ears and toy unchanged.
