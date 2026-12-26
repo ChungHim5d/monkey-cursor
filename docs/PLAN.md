@@ -11,7 +11,7 @@ Do one move at a time, in this order unless the owner picks another.
 |---|---|---|---|---|
 | 1 | Dizzy | the mouse is shaken fast | Approved design: he hugs the toy and spins three times fast, the toy drops flat behind his feet, he sways with spiral eyes (๑) and weak knees, plops onto his bottom, then falls onto the toy with little stars circling his head | APPROVED |
 | 2 | Running | the mouse moves fast | Approved design: he runs low like an animal, back level, bounding from both legs onto his free hand, while his other hand drags the toy along the ground behind him | APPROVED |
-| 3 | Waking up | the mouse moves after he slept | sits up, rubs an eye, stretches, picks up the toy | TODO |
+| 3 | Waking up | the mouse moves after he slept | Approved design: he sits up half-asleep, yawns with both arms stretched right up beside his head, scratches his head, then turns to the toy, picks it up into a hug and stands | APPROVED |
 | 4 | Right click | right mouse button | his other hand taps, so it looks different from left click | TODO |
 | 5 | Scrolling | the wheel turns up or down | climbs up or slides down, following the scroll direction | TODO |
 | 6 | Loading | the computer is busy | sits and rocks the toy gently until it is over | TODO |
@@ -26,7 +26,7 @@ Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
 5. Once he approves: set APPROVED here, add the move to the approved list in `AGENTS.md`, then start the next one.
 
 ### Already approved
-Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running.
+Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running. Waking up.
 
 ## Later: Stage 2, desktop app
 LOCKED until the owner says "design finalised". All six moves being approved does not unlock it by itself.
@@ -37,3 +37,4 @@ One line per finished move: date, move, what was decided.
 - 2026-12-26, body redesign: thin stick limbs replaced with soft, chubby ones in his body colour. Face, head, ears and toy unchanged.
 - 2026-12-26, dizzy: three quick spins hugging the toy, toy drops behind him, sway, plop, then he falls onto it. Spiral eyes and stars. About 3.6 seconds. Limb shading also softened.
 - 2026-12-26, running: low on all fours, pushing with both legs and one hand, the other hand dragging the toy. Starts above about 900 px/s and stops below 400. Never while holding a file.
+- 2026-12-26, waking up: sits up, yawns with both arms raised high, scratches his head, picks up the toy. About 3.1 seconds. Plays when the mouse moves once he is fully asleep; a click or tap skips it.

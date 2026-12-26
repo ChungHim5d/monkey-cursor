@@ -47,6 +47,21 @@ def mouse(browser):
     page.mouse.up()
     near(page, 500, 300)
     says(page, "Zzz")
+    page.wait_for_function("pet.rest === 1")
+    page.mouse.move(560, 330, steps=8)
+    says(page, "Waking up")
+    page.wait_for_function("pet.wake > PICK")
+    x, y = page.evaluate("[pet.x, pet.y]")
+    assert abs(x - 560) < 1 and abs(y - 330) < 1, "waking moved him off the pointer"
+    page.wait_for_function("pet.wake > WOKEN + .3")
+    assert page.evaluate("pet.rest === 0 && pet.lay === 0"), "not back to normal after waking"
+    page.evaluate("idle = 5; pet.rest = 1")
+    page.wait_for_timeout(100)
+    page.mouse.move(600, 330, steps=8)
+    says(page, "Waking up")
+    page.mouse.down()
+    says(page, "Tap!")
+    page.mouse.up()
 
 
 def shake(browser):
@@ -108,7 +123,7 @@ def touch(browser):
     send("touchEnd")
     near(page, fx + 120, fy + 150)
     page.wait_for_timeout(400)   # Chromium can swallow the click of a tap right after a drag
-    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy")]:
+    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
 
@@ -165,6 +180,13 @@ def poses(browser):
         keep(f"run {name}")
         step(chase + "while (sin(pet.step) > -.95) go()", 0)
         keep(f"run {name} push")
+    step("goal.x = pet.x; goal.y = pet.y; pet.wake = -1.9", 0)
+    for name, at in [("sits up", .2), ("yawn", .8), ("scratch", 1.75), ("reach", 2.5), ("pick up 1", 2.65), ("pick up 2", 2.75), ("pick up 3", 2.9), ("stand", 3.1)]:
+        step(f"while (pet.wake < {at}) update(1 / 60)", 0)
+        keep(f"wake {name}")
+    for name, dx, dy in DIRS:   # the mouse keeps going while he wakes, then he sets off after it
+        step(f"pet.rest = 1; idle = 6; for (let i = 0; i < 2 || pet.wake < WOKEN + .2; i++) {{ goal.x = pet.x + {dx} * 9; goal.y = pet.y + {dy} * 9; update(1 / 60); if (i > 400) throw Error('never woke'); }}", 0)
+        keep(f"woken, off {name}")
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")
     for i, shot in enumerate(shots):

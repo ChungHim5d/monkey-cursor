@@ -26,6 +26,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - File drag: one hand on the file, the other dragging the toy. He never turns his back while holding a file.
 - Dizzy (mouse shaken fast, or the Dizzy button): he hugs the toy and spins three times fast, the toy drops flat behind his feet, he sways with spiral eyes (๑) and weak knees, plops onto his bottom, then falls onto the toy with little stars circling his head.
 - Running (mouse moved fast, or the Running button): he runs low like an animal, back level, bounding from both legs onto his free hand, while his other hand drags the toy along the ground behind him. Never while holding a file.
+- Waking up (mouse moved after he slept, or the Wake up button): he sits up half-asleep, yawns with both arms stretched right up beside his head, scratches his head, then turns to the toy, picks it up into a hug and stands. The toy stays flat on the ground until he takes hold of it.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.
