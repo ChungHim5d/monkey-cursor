@@ -3,9 +3,9 @@
 Goal: Punch, a cartoon monkey, replaces the mouse pointer on Windows and Mac.
 Rules and approved design: `AGENTS.md`. Read it first.
 
-## Now: Stage 1, design
-Manager and designer only. No coder, junior coder or fixer. The designer edits `index.html`.
-Do one move at a time, in this order unless the owner picks another.
+## Stage 1, design: finalised
+The owner said "design finalised" on 2026-12-26.
+Any further design change is still made by the designer in `index.html`, one move at a time, and approved by the owner.
 
 | # | Move | Happens when | Starting idea (not approved yet) | Status |
 |---|---|---|---|---|
@@ -16,6 +16,7 @@ Do one move at a time, in this order unless the owner picks another.
 | 5 | Middle click | middle mouse button | Approved design: he takes the toy's wrist, lifts its arm and guides its paw onto the click point, then lowers it and lets go, while his other hand holds the toy. The toy's paw lands exactly on the click point | APPROVED |
 | 6 | Scrolling | the wheel turns up or down | Approved design: he sets the toy down at the foot of a leafy vine through the click point. Scroll up: he climbs hand over hand. Scroll down: he hops up the vine, then slides down it with his mouth open. The toy sits below looking up at him. When scrolling stops he slides back down and picks it up into a hug | APPROVED |
 | 7 | Loading | the computer is busy | Approved design: a loading ring, grey with an orange arc chasing round it, pops up through the click point. He jogs inside it like a hamster in a wheel, with the toy riding on his back and hugging him, until it is over | APPROVED |
+| 8 | Volume up, volume down, mute | the volume changes or is muted | Approved design: he lays the toy flat on the ground behind him and sits in front of it. Up: he calls "OOH OOH AAAH!" in growing words. Down: "ooh ooh aah…" in shrinking words. Mute: he covers his mouth with both hands. Then he picks the toy up into a hug | APPROVED |
 
 Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
 
@@ -27,11 +28,10 @@ Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
 5. Once he approves: set APPROVED here, add the move to the approved list in `AGENTS.md`, then start the next one.
 
 ### Already approved
-Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running. Waking up. Right click. Middle click. Scrolling. Loading.
+Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running. Waking up. Right click. Middle click. Scrolling. Loading. Volume up, volume down and mute.
 
-## Later: Stage 2, desktop app
-LOCKED until the owner says "design finalised". All seven moves being approved does not unlock it by itself.
-Then the planner discusses the app with the owner and writes the Stage 2 steps here.
+## Now: Stage 2, desktop app
+UNLOCKED on 2026-12-26. Not planned yet: the planner still has to discuss the app with the owner, then writes the Stage 2 steps here.
 
 ## Log
 One line per finished move: date, move, what was decided.
@@ -43,3 +43,4 @@ One line per finished move: date, move, what was decided.
 - 2026-12-26, middle click: added by the owner before scrolling. Punch holds the toy's wrist and guides its paw to the click point, so the toy never moves by itself.
 - 2026-12-26, scrolling: he climbs or slides on a vine and stays on the pointer while the ground sinks away. The owner chose to let him leave the toy at the foot of the vine and fetch it when scrolling stops, about half a second after the last turn of the wheel. A click brings it straight back. Also fixed: tapping during the dizzy spin on a freshly opened page made the toy disappear.
 - 2026-12-26, loading: he jogs in a loading ring with the toy on his back. A first version, rocking the toy with music notes, was rejected because the owner wanted a loading symbol. He still follows the pointer, clicks and scrolls while loading. A web page cannot tell when the computer is busy, so for now only the Loading button plays it, for 8 seconds.
+- 2026-12-26, volume up, volume down and mute: added by the owner. In a first version the toy sat upright against his side; the owner wanted it lying completely flat, with no clipping. About 2.3 seconds each; a click interrupts it. A web page cannot read the system volume or reliably see the volume keys, so for now only the buttons play them, and the word size shows the direction, not the level.

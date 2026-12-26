@@ -8,13 +8,6 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Stage 2 only: the desktop app's code goes in its own folder, not at the top level.
 - No copies like `index-v2.html`. Git keeps the old versions.
 
-## Status: DESIGN STAGE
-- The owner is still designing. Do not call the coder and do not start the desktop app.
-- `docs/PLAN.md` lists the moves still to design, their order and their status. Keep it up to date.
-- Only design work is allowed: his look, poses and movements, in `index.html`. The designer does it, one change at a time, and the owner approves each one.
-- After each approved change, add it to the approved list below.
-- This stage ends only when the owner says "design finalised". Approving one change, or liking something, does not end it. Then delete this section.
-
 ## Design the owner has approved. Do not change it unasked
 - Simple, flat, rounded cartoon. Not pixel art, not realistic, no outline around him.
 - Punch: grey-brown fur, peach face, dot eyes, two small ears half covered by fur.
@@ -32,6 +25,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Middle click (or the Middle click button): he takes the toy's wrist, lifts its arm and guides its paw onto the click point, then lowers it and lets go. His other hand holds the toy. The toy never taps by itself.
 - Scrolling (mouse wheel, or the Scroll up and Scroll down buttons): he sets the toy down at the foot of a leafy vine that runs through the click point. Up: he climbs hand over hand. Down: he hops up the vine, then slides down it with his mouth open. The toy stays in view below, looking up at him. When scrolling stops he slides back down and picks it up into a hug. He stays on the pointer; the ground sinks instead. Never while holding a file.
 - Loading (the computer is busy; for now only the Loading button): a loading ring, grey with an orange arc chasing round it, pops up through the click point. He jogs inside it like a hamster in a wheel, with the toy riding on his back and hugging him. He still follows the pointer, clicks and scrolls, then goes back to the wheel. He never sits or sleeps while loading. No music notes.
+- Volume up, volume down and mute (for now only their buttons): he lays the toy flat and level on the ground behind him, head to the right, and sits in front of it, one hand on his chest and one on his knee. Volume up: he calls "OOH OOH AAAH!" with each word bigger. Volume down: "ooh ooh aah…" with each word smaller. Mute: he covers his mouth with both hands, no words. Then he picks the toy up into a hug. The toy goes round his side, never through him, and nothing covers its face. Never while holding a file.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.

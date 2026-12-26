@@ -75,6 +75,13 @@ def mouse(browser):
     assert page.evaluate("pet.wheel === 1 && pet.rest === 0"), "he sat down or slept while loading"
     page.evaluate("pet.load = 0")
     says(page, "Cuddling")
+    for say, text in ((1, "Volume up"), (-1, "Volume down"), (0, "Muted")):
+        page.evaluate(f"startVoice({say})")
+        says(page, text)
+        page.wait_for_function("pet.call === 1")
+    page.mouse.click(640, 330)
+    says(page, "Tap!")
+    page.wait_for_function("pet.call === 0 && pet.tap > .6")
     fx, fy = page.evaluate("[file.x + 38, file.y + 25]")
     page.mouse.move(fx, fy)
     page.wait_for_timeout(900)
@@ -169,7 +176,7 @@ def touch(browser):
     send("touchEnd")
     near(page, fx + 120, fy + 150)
     page.wait_for_timeout(400)   # Chromium can swallow the click of a tap right after a drag
-    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("middle", "Tap!"), ("right", "Tap!"), ("up", "Climbing"), ("down", "Sliding down"), ("load", "Loading"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
+    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("middle", "Tap!"), ("right", "Tap!"), ("up", "Climbing"), ("down", "Sliding down"), ("load", "Loading"), ("louder", "Volume up"), ("softer", "Volume down"), ("mute", "Muted"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
         assert page.evaluate("pet.paw") == {"middle": 0, "right": 1}.get(button, -1) or button not in ("tap", "middle", "right"), f"{button} used the wrong hand"
@@ -265,6 +272,25 @@ def poses(browser):
         step("goal.x = pet.x; goal.y = pet.y; pet.load = 9", 90)
         assert page.evaluate("pet.wheel === 1 && pet.walk > .9 && pet.drag + pet.carry + pet.rest === 0"), f"loading from {name}: he is not jogging in the ring"
         keep(f"loading from {name}")
+    page.evaluate("() => { const write = g.fillText.bind(g); g.fillText = (...a) => { (window.sizes ||= []).push(parseFloat(g.font.split(' ')[1])); write(...a); }; }")
+    page.evaluate("""() => {   // note the toy's height at both ends, and whether its body jumps in front of or behind his while they overlap
+        const up = q => q[1] * cos(PITCH) + q[2] * sin(PITCH), head = toyHead, dot = ballAt, body = boneAt; let front;
+        toyHead = (q, ax) => { ends.push(up(q)); head(q, ax); };
+        ballAt = (q, r, col, lift) => { if (col === PAD && r === 7) ends.push(up(q)); dot(q, r, col, lift); };
+        boneAt = (ps, d, col, lift) => {
+            if (d === 44) { window.ends = []; const now = (ps[0][2] + ps[1][2]) / 2 > parts[0][0], over = min(ps[0][0], ps[1][0]) < 40; if (over && pet.down > 0 && pet.down < 1 && front !== undefined && now !== front) window.clips = (window.clips || 0) + 1; front = now; }
+            body(ps, d, col, lift); }; }""")
+    for say, move in ((1, "volume up"), (-1, "volume down"), (0, "mute")):
+        for name, dx, dy in DIRS:
+            step(f"pet.tap = pet.voice = 9; pet.load = 0; pet.mode = 'drag'; pet.moving = false; goal.x = pet.x + {dx * 2000}; goal.y = pet.y + {dy * 2000}", 64)
+            step(f"goal.x = pet.x = 190; goal.y = pet.y = 300; startVoice({say}); window.sizes = []; window.clips = 0; for (let i = 0; i < 60; i++) {{ update(1 / 60); draw(); }} window.sizes = []", 30)
+            sizes = page.evaluate("sizes")
+            assert sizes == sorted(sizes, reverse=say < 0) and len(set(sizes)) == (3 if say else 0), f"{move} from {name}: word sizes {sizes}"
+            assert page.evaluate("pet.call === 1 && pet.drag + pet.carry === 0 && pet.rest > .4"), f"{move} from {name}: he is not sitting by the toy"
+            assert page.evaluate("pet.down === 1 && max(...ends) < 30"), f"{move} from {name}: the toy is not lying flat"
+            keep(f"{move} from {name}")
+            step("while (pet.voice < VOICE + .6) { update(1 / 60); draw(); }", 0)
+            assert page.evaluate("clips === 0 && pet.down === 0"), f"{move} from {name}: the toy cuts through him"
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")
     for i, shot in enumerate(shots):
