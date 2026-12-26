@@ -19,7 +19,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Simple, flat, rounded cartoon. Not pixel art, not realistic, no outline around him.
 - Punch: grey-brown fur, peach face, dot eyes, two small ears half covered by fur.
 - Punch's body: slightly pear-shaped. Arms and legs are soft and chubby, full at the shoulder and thigh and slimmer at the end, in the same colour as his body. Big hands with a thumb, long feet with a separate big toe. Never thin sticks or a different limb colour. The limb shading is soft and stays inside the limb's edge, never a dark outline.
-- The toy: an orange orangutan, bigger than Punch when stretched out. It never leaves him.
+- The toy: an orange orangutan, bigger than Punch when stretched out. It never leaves him, except while he scrolls (see Scrolling below).
 - No heart. (An earlier version had one and it was removed.)
 - Three walks, all kept: drag (toy pulled along the ground behind him), carry (toy held level across his body), hug.
 - Sleep: the toy lies flat on the ground as a pillow; he sits curled against it with his head resting on it. Nothing may look like it is floating.
@@ -30,6 +30,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Left click (or the Tap button): he taps with the hand on the left side of the screen. That arm stays behind the toy and the hand comes round its side to the click point.
 - Right click (or the Right click button): he taps with the hand on the right side of the screen, reaching across in front of the toy. His body and belly stay behind the toy. Left and right always mean the sides of the screen, not his own.
 - Middle click (or the Middle click button): he takes the toy's wrist, lifts its arm and guides its paw onto the click point, then lowers it and lets go. His other hand holds the toy. The toy never taps by itself.
+- Scrolling (mouse wheel, or the Scroll up and Scroll down buttons): he sets the toy down at the foot of a leafy vine that runs through the click point. Up: he climbs hand over hand. Down: he hops up the vine, then slides down it with his mouth open. The toy stays in view below, looking up at him. When scrolling stops he slides back down and picks it up into a hug. He stays on the pointer; the ground sinks instead. Never while holding a file.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.

@@ -14,7 +14,7 @@ Do one move at a time, in this order unless the owner picks another.
 | 3 | Waking up | the mouse moves after he slept | Approved design: he sits up half-asleep, yawns with both arms stretched right up beside his head, scratches his head, then turns to the toy, picks it up into a hug and stands | APPROVED |
 | 4 | Right click | right mouse button | Approved design: he keeps hugging the toy and taps with the hand on the right side of the screen, reaching across in front of the toy. Left click uses the hand on the left side of the screen, with that arm behind the toy and the hand coming round its side. Both hands land exactly on the click point | APPROVED |
 | 5 | Middle click | middle mouse button | Approved design: he takes the toy's wrist, lifts its arm and guides its paw onto the click point, then lowers it and lets go, while his other hand holds the toy. The toy's paw lands exactly on the click point | APPROVED |
-| 6 | Scrolling | the wheel turns up or down | climbs up or slides down, following the scroll direction | TODO |
+| 6 | Scrolling | the wheel turns up or down | Approved design: he sets the toy down at the foot of a leafy vine through the click point. Scroll up: he climbs hand over hand. Scroll down: he hops up the vine, then slides down it with his mouth open. The toy sits below looking up at him. When scrolling stops he slides back down and picks it up into a hug | APPROVED |
 | 7 | Loading | the computer is busy | sits and rocks the toy gently until it is over | TODO |
 
 Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
@@ -27,7 +27,7 @@ Status: TODO > ASK OWNER > DESIGNING > SHOW OWNER > APPROVED
 5. Once he approves: set APPROVED here, add the move to the approved list in `AGENTS.md`, then start the next one.
 
 ### Already approved
-Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running. Waking up. Right click. Middle click.
+Punch's soft-limbed body. Drag, carry and hug walks. Left-click tap. Sit. Sleep. Dragging a file. Dizzy. Running. Waking up. Right click. Middle click. Scrolling.
 
 ## Later: Stage 2, desktop app
 LOCKED until the owner says "design finalised". All seven moves being approved does not unlock it by itself.
@@ -41,3 +41,4 @@ One line per finished move: date, move, what was decided.
 - 2026-12-26, waking up: sits up, yawns with both arms raised high, scratches his head, picks up the toy. About 3.1 seconds. Plays when the mouse moves once he is fully asleep; a click or tap skips it.
 - 2026-12-26, right click: the hand on the right side of the screen taps for right click, the one on the left side for left click. Left and right mean the sides of the screen, not his own. Clipping fixed in both: the left-click arm stays behind the toy, and his belly stays behind it on right click.
 - 2026-12-26, middle click: added by the owner before scrolling. Punch holds the toy's wrist and guides its paw to the click point, so the toy never moves by itself.
+- 2026-12-26, scrolling: he climbs or slides on a vine and stays on the pointer while the ground sinks away. The owner chose to let him leave the toy at the foot of the vine and fetch it when scrolling stops, about half a second after the last turn of the wheel. A click brings it straight back. Also fixed: tapping during the dizzy spin on a freshly opened page made the toy disappear.

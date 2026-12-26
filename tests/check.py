@@ -48,12 +48,28 @@ def mouse(browser):
     says(page, "Tap!")
     assert page.evaluate("pet.paw") == 1, "right click used the wrong hand"
     assert page.evaluate("window.menu"), "the browser menu covers him"
+    for turn, text in ((-100, "Climbing"), (100, "Sliding down")):
+        page.mouse.wheel(0, turn)
+        says(page, text)
+        page.wait_for_timeout(200)
+        x, y = page.evaluate("[pet.x, pet.y]")
+        assert abs(x - 680) < 1 and abs(y - 345) < 1, "scrolling moved him off the pointer"
+    page.mouse.click(680, 345)
+    says(page, "Tap!")
+    page.mouse.wheel(0, -100)
+    says(page, "Climbing")
+    page.wait_for_function("pet.set === 1 && pet.high > 0")
+    page.wait_for_function("pet.set === 0")
+    assert page.evaluate("pet.scroll > HANG && pet.vine === 0 && pet.high === 0"), "he took the toy before he was back on the ground"
     fx, fy = page.evaluate("[file.x + 38, file.y + 25]")
     page.mouse.move(fx, fy)
     page.wait_for_timeout(900)
     page.mouse.down()
     says(page, "Moving your file")
     page.mouse.move(500, 300, steps=30)
+    page.mouse.wheel(0, -100)
+    page.wait_for_timeout(100)
+    assert page.evaluate("got && pet.set === 0"), "he climbed with a file in his hand"
     page.mouse.up()
     near(page, 500, 300)
     says(page, "Zzz")
@@ -120,6 +136,12 @@ def run(browser):
 
 def touch(browser):
     page = open_page(browser, viewport={"width": 390, "height": 700}, has_touch=True, is_mobile=True)
+    page.tap("[data-do=dizzy]")   # before he has ever moved
+    page.wait_for_function("pet.dizzy > -.7")
+    page.tap("[data-do=tap]")
+    page.wait_for_timeout(100)
+    assert page.evaluate("pet.trail.every(isFinite)"), "a tap in the middle of the spin lost the toy"
+    page.wait_for_function("label.textContent !== 'Tap!'")
     page.touchscreen.tap(80, 420)
     says(page, "Tap!")
     fx, fy = page.evaluate("[file.x + 38, file.y + 25]")
@@ -133,7 +155,7 @@ def touch(browser):
     send("touchEnd")
     near(page, fx + 120, fy + 150)
     page.wait_for_timeout(400)   # Chromium can swallow the click of a tap right after a drag
-    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("middle", "Tap!"), ("right", "Tap!"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
+    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("middle", "Tap!"), ("right", "Tap!"), ("up", "Climbing"), ("down", "Sliding down"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
         assert page.evaluate("pet.paw") == {"middle": 0, "right": 1}.get(button, -1) or button not in ("tap", "middle", "right"), f"{button} used the wrong hand"
@@ -200,7 +222,7 @@ def poses(browser):
         step(f"pet.rest = 1; idle = 6; for (let i = 0; i < 2 || pet.wake < WOKEN + .2; i++) {{ goal.x = pet.x + {dx} * 9; goal.y = pet.y + {dy} * 9; update(1 / 60); if (i > 400) throw Error('never woke'); }}", 0)
         keep(f"woken, off {name}")
     page.evaluate("""() => { const paint = hand; hand = (from, p, s, lift) => {   // note where each hand is drawn
-        const q = view(p); (window.hands ||= {})[s] = hypot(q[0] - SPOT[0], q[1] + SPOT[1]); paint(from, p, s, lift); };
+        const q = view(p); (window.offVine ||= {})[s] = Math.abs(q[0] - SPOT[0]); (window.hands ||= {})[s] = hypot(q[0] - SPOT[0], q[1] + SPOT[1]); paint(from, p, s, lift); };
         const dot = ballAt; ballAt = (q, r, col, lift) => {   // and the toy's nearest paw
         if (col === PAD && r === 6.8) hands[0] = min(hands[0] ?? 999, hypot(q[0] - SPOT[0], q[1] + SPOT[1])); dot(q, r, col, lift); }; window.hands = {}; }""")
     for paw, click in ((-1, "left"), (1, "right"), (0, "middle")):
@@ -213,6 +235,17 @@ def poses(browser):
                 assert 8 < page.evaluate("hands[-1]") < 22, f"his hand is not on the toy's wrist, middle click from {name}"
             if paw >= 0:
                 keep(f"{click} click from {name}")
+    for way, move in ((1, "scroll up"), (-1, "scroll down")):
+        for name, dx, dy in DIRS:
+            step(f"pet.tap = pet.scroll = 9; pet.mode = 'drag'; pet.moving = false; goal.x = pet.x + {dx * 2000}; goal.y = pet.y + {dy * 2000}", 64)
+            step(f"goal.x = pet.x; goal.y = pet.y; startScroll({way}, -1)", 85)
+            off = page.evaluate("max(offVine[-1], offVine[1])")
+            assert off < 5, f"{move} from {name}: a hand is {off:.1f}px off the vine"
+            assert page.evaluate("pet.high === TOP && pet.set === 1"), f"{move} from {name}: he did not leave the toy and climb"
+            keep(f"{move} from {name}")
+            if way > 0:
+                step("while (pet.set > .5) update(1 / 60)", 0)
+                keep(f"picks up, from {name}")
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")
     for i, shot in enumerate(shots):
