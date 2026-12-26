@@ -27,6 +27,8 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Dizzy (mouse shaken fast, or the Dizzy button): he hugs the toy and spins three times fast, the toy drops flat behind his feet, he sways with spiral eyes (๑) and weak knees, plops onto his bottom, then falls onto the toy with little stars circling his head.
 - Running (mouse moved fast, or the Running button): he runs low like an animal, back level, bounding from both legs onto his free hand, while his other hand drags the toy along the ground behind him. Never while holding a file.
 - Waking up (mouse moved after he slept, or the Wake up button): he sits up half-asleep, yawns with both arms stretched right up beside his head, scratches his head, then turns to the toy, picks it up into a hug and stands. The toy stays flat on the ground until he takes hold of it.
+- Left click (or the Tap button): he taps with the hand on the left side of the screen. That arm stays behind the toy and the hand comes round its side to the click point.
+- Right click (or the Right click button): he taps with the hand on the right side of the screen, reaching across in front of the toy. His body and belly stay behind the toy. Left and right always mean the sides of the screen, not his own.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.
