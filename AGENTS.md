@@ -29,6 +29,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Waking up (mouse moved after he slept, or the Wake up button): he sits up half-asleep, yawns with both arms stretched right up beside his head, scratches his head, then turns to the toy, picks it up into a hug and stands. The toy stays flat on the ground until he takes hold of it.
 - Left click (or the Tap button): he taps with the hand on the left side of the screen. That arm stays behind the toy and the hand comes round its side to the click point.
 - Right click (or the Right click button): he taps with the hand on the right side of the screen, reaching across in front of the toy. His body and belly stay behind the toy. Left and right always mean the sides of the screen, not his own.
+- Middle click (or the Middle click button): he takes the toy's wrist, lifts its arm and guides its paw onto the click point, then lowers it and lets go. His other hand holds the toy. The toy never taps by itself.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.
