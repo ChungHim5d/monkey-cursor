@@ -53,13 +53,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetSystemCursor, SetWindowPos, SystemParametersInfoW, TranslateMessage, HICON, HWND_TOPMOST, OCR_APPSTARTING, OCR_CROSS, OCR_HAND,
     OCR_HELP, OCR_IBEAM, OCR_NO, OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENWSE, OCR_SIZENS, OCR_SIZEWE, OCR_UP, OCR_WAIT,
     RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP,
-    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, SM_SWAPBUTTON, SPI_SETCURSORS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, SM_SWAPBUTTON, SPI_SETCURSORS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     WM_HOTKEY, WM_INPUT, WNDCLASSW, MSG,
 };
 
 const HOTKEY_MODS: u32 = 0x0001 | 0x0002 | 0x0004 | 0x4000; // Ctrl + Alt + Shift + no-repeat
 const HOTKEY_VK: u32 = 0x4D; // M
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+// Scroll turns travel in the same ordered input queue as button edges; these edge codes are
+// outside the button range (edges are +-1..+-3). Positive = wheel up (climb).
+const SCROLL_UP: i8 = 100;
+const SCROLL_DOWN: i8 = -100;
 
 static INPUT: Mutex<VecDeque<(i8, POINT)>> = Mutex::new(VecDeque::new());
 static FALLBACK: AtomicBool = AtomicBool::new(true); // safe default: normal pointer stays visible
@@ -256,12 +260,27 @@ unsafe fn on_raw_input(lparam: isize, pos: POINT) {
     if flags & RI_MOUSE_RIGHT_BUTTON_UP != 0 { add(-(phys_right + 1)); }
     if flags & RI_MOUSE_MIDDLE_BUTTON_DOWN != 0 { add(2); }
     if flags & RI_MOUSE_MIDDLE_BUTTON_UP != 0 { add(-2); }
-    if n > 0 {
+    // Mouse wheel: passive observation through the same Raw Input (never a hook, never
+    // blocking the app's own scrolling). Positive vertical delta is wheel up = climb;
+    // negative is wheel down. Horizontal wheel (RI_MOUSE_HWHEEL) is ignored.
+    let wheel = if flags & RI_MOUSE_WHEEL != 0 {
+        let delta = ri.data.mouse.Anonymous.Anonymous.usButtonData as i16;
+        if delta > 0 { Some(SCROLL_UP) } else if delta < 0 { Some(SCROLL_DOWN) } else { None }
+    } else {
+        None
+    };
+    if n > 0 || wheel.is_some() {
         if let Ok(mut edges) = INPUT.lock() {
             // Re-check under the queue lock: set_paused sets PAUSED before clearing INPUT,
-            // so a click racing with Pause cannot slip in after the clear.
+            // so a click or wheel turn racing with Pause cannot slip in after the clear.
             if PAUSED.load(SeqCst) {
                 return;
+            }
+            if let Some(edge) = wheel {
+                if edges.len() == 128 {
+                    edges.pop_front();
+                }
+                edges.push_back((edge, pos));
             }
             for &edge in &out[..n] {
                 if edges.len() == 128 {

@@ -557,6 +557,19 @@ def target_at(x, y):
     return tags.get(hwnd) if hwnd in wnds else None
 
 
+def window_info(pt):
+    """Which window is under a screen point (for diagnosing moving-click misses)."""
+    if not pt:
+        return None
+    user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+    h = user32.WindowFromPoint(wt.POINT(pt[0], pt[1]))
+    root = user32.GetAncestor(h, 2) if h else None
+    cls = ctypes.create_unicode_buffer(96); title = ctypes.create_unicode_buffer(160)
+    if root:
+        user32.GetClassNameW(root, cls, 96); user32.GetWindowTextW(root, title, 160)
+    return {"hwnd": root, "class": cls.value, "title": title.value, "tag": tags.get(root)}
+
+
 ALIGN = re.compile(r"align phys=\((-?\d+),(-?\d+)\) css=\((-?[\d.]+),(-?[\d.]+)\) viewport=([\d.]+)x([\d.]+) dpr=([\d.]+) mon=\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\) fallback=(\w+) replacing=(\w+)(?: run=(\d) moving=(\d))?")
 
 
@@ -932,7 +945,9 @@ def check_dotclick():
                         exact_n += 1
                         lats.append((downs[0]["t"] - t0) * 1000)
                     elif len(misses) < 3:
-                        misses.append({"button": button, "a": a, "b": pb, "down": [(e["screen"], e["button"]) for e in downs], "up": [e["screen"] for e in ups], "dbl": dbl})
+                        rec = [(e["screen"], e["button"]) for e in downs]
+                        misses.append({"button": button, "a": a, "b": pb, "down": rec, "up": [e["screen"] for e in ups], "dbl": dbl,
+                                       "window_at_received": window_info(rec[0][0]) if rec else None, "window_at_a": window_info(a), "window_at_b": window_info(pb)})
                     # keep same-button clicks further apart than the double-click distance so each is a plain click
                     time.sleep(.035)
                 state["stop"] = True; th.join()

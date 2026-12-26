@@ -73,6 +73,7 @@
     }
     for (let i = 6; i < s.length; i += 3) {
       const [edge, clickX, clickY] = [s[i], s[i + 1], s[i + 2]];
+      if (edge === 100 || edge === -100) { wheelScroll(edge > 0 ? 1 : -1); continue; }
       const button = Math.abs(edge) - 1, down = edge > 0, bit = [1, 4, 2][button];
       buttons = down ? buttons | bit : buttons & ~bit;
       desktopButtons = buttons;
@@ -82,6 +83,17 @@
         invoke('note', {msg: `click button=${button} paw=${pet.paw} tap=${pet.tap.toFixed(3)} phys=(${clickX},${clickY})`}).catch(() => {});
       }
     }
+  }
+  // Real mouse/touchpad wheel from the Raw Input watcher in main.rs. Every turn goes
+  // through index.html's approved startScroll exactly like the page's own wheel handler:
+  // repeated turns keep pet.scroll under HANG (one continuous climb/slide), a direction
+  // change updates pet.way at once without dropping to the ground, and the page brings
+  // him down 0.5 s after the last turn. A click already interrupts it in index.html.
+  function wheelScroll(way) {
+    if (paused || !invoke || grab || pet.dizzy < DAZED) return;
+    const fresh = pet.scroll >= HANG;
+    startScroll(way);
+    if (fresh) invoke('note', {msg: `scroll start way=${way}`}).catch(() => {});
   }
   function loop() {
     if (paused) { looping = false; loopId = 0; return; }
@@ -118,6 +130,7 @@
       if (burstCanvas) burstCanvas.style.display = 'none';
       pet.tap = 9;     // drop any half-drawn click animation; Resume starts fresh
       pet.voice = 9;   // and cancel any half-drawn volume reaction
+      pet.scroll = 9; pet.high = 0; pet.vine = 0; pet.set = 0; pet.slide = 0;   // and any scroll
     } else {
       lastX = lastY = undefined;   // first tick sends a fresh pointer position
       holdFrames(false);

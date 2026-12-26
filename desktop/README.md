@@ -172,8 +172,52 @@ Automated volume evidence (changes the real system volume briefly and restores i
 
 Writes `reports/volume-evidence.log`.
 
+## Scrolling reactions (part 2, scrolling only)
+
+Punch watches vertical mouse wheel input passively through the same Windows Raw Input
+that already observes buttons (RIDEV_INPUTSINK). Every wheel turn is forwarded to the
+approved vine animation in `index.html` through its own `startScroll`, so the approved
+art and timing are unchanged. Nothing is hooked, blocked, delayed or sent to another
+window: scrolling still goes straight to the app under the pointer. Sideways wheel
+(HWHEEL) is ignored.
+
+- Continuous wheel or touchpad scrolling is one continuous climb or slide: the page keeps
+  `pet.scroll` under its 0.5-second hang instead of restarting the animation per step.
+- Reversing direction switches at once (climb up vs slide down with open mouth) without
+  first returning to the ground.
+- About 0.5 s after the last scroll he comes back down to the toy and picks it up. A click
+  brings him back immediately.
+- While he scrolls he still follows the pointer; the ground and vine move instead.
+- While paused nothing reacts or queues up, an active scroll is cancelled, and Resume
+  starts fresh.
+
+### Part 2 owner checks by hand
+
+1. Run `monkey-cursor-test.exe --replace`. Open a long page (browser or document), put
+   the mouse over it and roll the wheel slowly then continuously: the page scrolls
+   normally and immediately, while Punch climbs the vine in one continuous climb. Check
+   the page does not stutter or miss wheel steps.
+2. While still scrolling, roll the wheel the other way: he switches to sliding down at
+   once, still on the vine, without dropping to the ground first. Move the mouse while
+   scrolling: he and the vine stay at the pointer.
+3. Stop scrolling: he stays for about half a second, then comes down and picks the toy up
+   again. Scroll again and left-click: the click lands where it should and he drops the
+   vine back to the toy at once.
+4. Tilt the wheel sideways (or swipe sideways on a touchpad): nothing happens in Punch.
+5. Pause from the tray, scroll several times, then Resume: no reaction while paused or on
+   Resume; the next scroll reacts normally.
+6. Check a touchpad (if available): two-finger scrolling should behave like the wheel.
+   Touchpad scrolling has not been verified on this PC.
+
+Automated scrolling evidence (uses synthetic wheel input, takes on-screen screenshots into
+`reports/scroll-*.png` and leaves no settings changed):
+
+    python tests/scroll_test.py all
+
+Writes `reports/scroll-evidence.log`.
+
 ## What this build does not do yet
 
-No real scrolling, loading or file-drag inputs (the rest of part 2), no real Settings
-window (part 3), no welcome screen (part 4), no installer or start-with-computer (part 5),
-no update check (part 6) and no Mac support. The mouse wheel is not forwarded.
+No real loading or file-drag inputs (the rest of part 2), no real Settings window
+(part 3), no welcome screen (part 4), no installer or start-with-computer (part 5), no
+update check (part 6) and no Mac support. The mouse wheel is not forwarded to the page.
