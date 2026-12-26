@@ -31,6 +31,7 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 - Right click (or the Right click button): he taps with the hand on the right side of the screen, reaching across in front of the toy. His body and belly stay behind the toy. Left and right always mean the sides of the screen, not his own.
 - Middle click (or the Middle click button): he takes the toy's wrist, lifts its arm and guides its paw onto the click point, then lowers it and lets go. His other hand holds the toy. The toy never taps by itself.
 - Scrolling (mouse wheel, or the Scroll up and Scroll down buttons): he sets the toy down at the foot of a leafy vine that runs through the click point. Up: he climbs hand over hand. Down: he hops up the vine, then slides down it with his mouth open. The toy stays in view below, looking up at him. When scrolling stops he slides back down and picks it up into a hug. He stays on the pointer; the ground sinks instead. Never while holding a file.
+- Loading (the computer is busy; for now only the Loading button): a loading ring, grey with an orange arc chasing round it, pops up through the click point. He jogs inside it like a hamster in a wheel, with the toy riding on his back and hugging him. He still follows the pointer, clicks and scrolls, then goes back to the wheel. He never sits or sleeps while loading. No music notes.
 
 ## Originality
 - The idea came from a cat cursor site, https://cat-cursor-xi.vercel.app. Look at it for ideas about movement only. Never copy its code, art, text or sounds.

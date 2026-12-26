@@ -61,6 +61,20 @@ def mouse(browser):
     page.wait_for_function("pet.set === 1 && pet.high > 0")
     page.wait_for_function("pet.set === 0")
     assert page.evaluate("pet.scroll > HANG && pet.vine === 0 && pet.high === 0"), "he took the toy before he was back on the ground"
+    page.evaluate("pet.load = 60")
+    says(page, "Loading")
+    page.mouse.move(640, 330, steps=20)
+    page.wait_for_function("pet.wheel === 0")   # he still follows the pointer and clicks while the computer is busy
+    says(page, "Loading")
+    x, y = page.evaluate("[pet.x, pet.y]")
+    assert abs(x - 640) < 1 and abs(y - 330) < 1, "loading left the pointer behind"
+    page.mouse.click(640, 330)
+    says(page, "Tap!")
+    says(page, "Loading")
+    page.wait_for_timeout(5500)
+    assert page.evaluate("pet.wheel === 1 && pet.rest === 0"), "he sat down or slept while loading"
+    page.evaluate("pet.load = 0")
+    says(page, "Cuddling")
     fx, fy = page.evaluate("[file.x + 38, file.y + 25]")
     page.mouse.move(fx, fy)
     page.wait_for_timeout(900)
@@ -155,7 +169,7 @@ def touch(browser):
     send("touchEnd")
     near(page, fx + 120, fy + 150)
     page.wait_for_timeout(400)   # Chromium can swallow the click of a tap right after a drag
-    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("middle", "Tap!"), ("right", "Tap!"), ("up", "Climbing"), ("down", "Sliding down"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
+    for button, text in [("hug", "Walking"), ("drag", "Dragging"), ("carry", "Carrying"), ("run", "Running"), ("tap", "Tap!"), ("middle", "Tap!"), ("right", "Tap!"), ("up", "Climbing"), ("down", "Sliding down"), ("load", "Loading"), ("sleep", "Zzz"), ("dizzy", "Dizzy"), ("wake", "Waking up")]:
         page.tap(f"[data-do={button}]")
         says(page, text)
         assert page.evaluate("pet.paw") == {"middle": 0, "right": 1}.get(button, -1) or button not in ("tap", "middle", "right"), f"{button} used the wrong hand"
@@ -246,6 +260,11 @@ def poses(browser):
             if way > 0:
                 step("while (pet.set > .5) update(1 / 60)", 0)
                 keep(f"picks up, from {name}")
+    for name, dx, dy in DIRS:
+        step(f"pet.tap = pet.scroll = 9; pet.load = 0; pet.mode = 'drag'; pet.moving = false; goal.x = pet.x + {dx * 2000}; goal.y = pet.y + {dy * 2000}", 64)
+        step("goal.x = pet.x; goal.y = pet.y; pet.load = 9", 90)
+        assert page.evaluate("pet.wheel === 1 && pet.walk > .9 && pet.drag + pet.carry + pet.rest === 0"), f"loading from {name}: he is not jogging in the ring"
+        keep(f"loading from {name}")
     w, h = shots[0].size
     sheet = Image.new("RGB", (w * 4, h * -(-len(shots) // 4)), "#e8f3df")
     for i, shot in enumerate(shots):
