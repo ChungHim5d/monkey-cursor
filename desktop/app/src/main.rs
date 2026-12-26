@@ -18,7 +18,10 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicU64, Ordering:
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
 use windows_sys::Win32::Foundation::{GetLastError, HWND, INVALID_HANDLE_VALUE, POINT, WAIT_OBJECT_0};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DeleteObject, GetMonitorInfoW, MonitorFromPoint, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
@@ -36,7 +39,7 @@ use windows_sys::Win32::UI::Input::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::RegisterHotKey;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
-    RegisterClassW, ICONINFO,
+    MessageBoxW, RegisterClassW, ShowWindow, ICONINFO, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNOACTIVATE,
     SetSystemCursor, SetWindowPos, SystemParametersInfoW, TranslateMessage, HICON, HWND_TOPMOST, OCR_APPSTARTING, OCR_CROSS, OCR_HAND,
     OCR_HELP, OCR_IBEAM, OCR_NO, OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENWSE, OCR_SIZENS, OCR_SIZEWE, OCR_UP, OCR_WAIT,
     RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP,
@@ -59,6 +62,9 @@ static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static LOG_LAST: AtomicU64 = AtomicU64::new(0);
 static RAW_OK: AtomicBool = AtomicBool::new(false); // passive Raw Input mouse observation registered
 static RAW_FAILED: AtomicBool = AtomicBool::new(false); // reading raw input failed: stop observing, show pointer
+static PAUSED: AtomicBool = AtomicBool::new(false); // paused from the tray: normal pointer, overlay hidden
+static REPLACE_MODE: AtomicBool = AtomicBool::new(false); // started with --replace
+static REPLACE_LOCK: Mutex<()> = Mutex::new(()); // serialises hide/restore between poll_loop and the tray
 
 fn log(msg: &str) {
     if let Ok(path) = std::env::var("MC_LOG") {
@@ -195,6 +201,11 @@ unsafe fn read_u64(off: usize) -> u64 {
 /// Raw Input reports the physical buttons; when Windows has left/right swapped (SM_SWAPBUTTON)
 /// they are mapped to logical buttons here, the way Windows delivers them to apps.
 unsafe fn on_raw_input(lparam: isize, pos: POINT) {
+    // Paused: the overlay is hidden and click handling is stopped; nothing may queue up
+    // for Resume.
+    if PAUSED.load(SeqCst) {
+        return;
+    }
     let hdr = std::mem::size_of::<RAWINPUTHEADER>() as u32;
     let mut size = 0u32;
     let ask = GetRawInputData(lparam as HRAWINPUT, RID_INPUT, ptr::null_mut(), &mut size, hdr);
@@ -237,6 +248,11 @@ unsafe fn on_raw_input(lparam: isize, pos: POINT) {
     if flags & RI_MOUSE_MIDDLE_BUTTON_UP != 0 { add(-2); }
     if n > 0 {
         if let Ok(mut edges) = INPUT.lock() {
+            // Re-check under the queue lock: set_paused sets PAUSED before clearing INPUT,
+            // so a click racing with Pause cannot slip in after the clear.
+            if PAUSED.load(SeqCst) {
+                return;
+            }
             for &edge in &out[..n] {
                 if edges.len() == 128 {
                     edges.pop_front();
@@ -272,9 +288,14 @@ fn tick(clock: f64, px: f64, py: f64, iw: f64, ih: f64, dpr: f64, run: f64, movi
         x as f64, y as f64, l as f64, t as f64,
         FALLBACK.load(Relaxed) as i32 as f64, dpr,
     ];
+    let paused = PAUSED.load(SeqCst);
     if let Ok(mut edges) = INPUT.lock() {
-        for (edge, point) in edges.drain(..) {
-            state.extend([f64::from(edge), f64::from(point.x), f64::from(point.y)]);
+        if paused {
+            edges.clear(); // an in-flight tick must not carry old clicks across Pause/Resume
+        } else {
+            for (edge, point) in edges.drain(..) {
+                state.extend([f64::from(edge), f64::from(point.x), f64::from(point.y)]);
+            }
         }
     }
     state
@@ -367,6 +388,140 @@ fn session_thread() {
     }
 }
 
+// ---- tray icon and menu: Pause/Resume, Settings… (placeholder), Quit ----
+const TRAY_ID: &str = "main";
+const TRAY_PX: u32 = 32;
+// 32x32 RGBA rendered from the approved symbols in docs/app-design.html (#a-small running,
+// #a-paused grey with eyes shut) by tests/make_tray_icons.py.
+const TRAY_RUNNING_RGBA: &[u8] = include_bytes!("../icons/tray-running.rgba");
+const TRAY_PAUSED_RGBA: &[u8] = include_bytes!("../icons/tray-paused.rgba");
+
+fn tray_image(paused: bool) -> Image<'static> {
+    Image::new(if paused { TRAY_PAUSED_RGBA } else { TRAY_RUNNING_RGBA }, TRAY_PX, TRAY_PX)
+}
+
+fn tray_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<Wry>> {
+    let toggle = MenuItem::with_id(app, "toggle-pause", if paused { "Resume" } else { "Pause" }, true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    // The shortcut hint is shown in the native accelerator column; the hotkey itself is
+    // still the single RegisterHotKey in hotkey_thread.
+    let quit = MenuItem::with_id(app, "quit", "Quit\tCtrl+Alt+Shift+M", true, None::<&str>)?;
+    Menu::with_items(app, &[&toggle, &settings, &sep, &quit])
+}
+
+/// Pause or resume from the tray. Pausing puts the normal pointer back first (and sets the
+/// fallback flag before restoring, so the poll loop cannot hide it again) and stops the
+/// heartbeat. Resuming re-arms replacement only through poll_loop's full safety gates:
+/// watcher alive, shortcut registered, raw input working, not revoked by the watcher, and
+/// a fresh drawn frame.
+fn set_paused(app: &AppHandle, paused: bool) {
+    {
+        let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if paused {
+            PAUSED.store(true, SeqCst);
+            FALLBACK.store(true, SeqCst);
+            // Drop clicks already queued (including the click on this menu): nothing is
+            // delivered while paused or replayed on Resume.
+            if let Ok(mut edges) = INPUT.lock() {
+                edges.clear();
+            }
+            let was_replacing = REPLACING.load(SeqCst);
+            let mut restored = true;
+            if was_replacing {
+                restored = unsafe { disable_replacement() };
+                if restored {
+                    REPLACING.store(false, SeqCst);
+                }
+            }
+            log(&format!("paused: was_replacing={was_replacing} normal pointer restored={restored}"));
+        } else {
+            // Clear before clearing PAUSED, so no click from while paused survives Resume.
+            if let Ok(mut edges) = INPUT.lock() {
+                edges.clear();
+            }
+            PAUSED.store(false, SeqCst);
+            // In --replace mode FALLBACK clears here, but poll_loop hides the pointer only
+            // after every gate passes again; in safe mode the normal pointer stays visible.
+            FALLBACK.store(!REPLACE_MODE.load(SeqCst), SeqCst);
+            log("resumed");
+        }
+    }
+    // Stop/start the page loop and click handling in bridge.js. Pause runs before hiding;
+    // Resume runs after showing with SW_SHOWNOACTIVATE (which never takes keyboard focus
+    // from the user's app, and the webview redraws as soon as its window is visible).
+    let overlay = app.get_webview_window("main");
+    let js_paused = |on: bool| {
+        if let Some(win) = overlay.as_ref() {
+            let js = format!("window.__mcSetPaused && window.__mcSetPaused({on})");
+            if let Err(e) = win.eval(js) {
+                log(&format!("overlay pause script failed (paused={on}): {e}"));
+            }
+        }
+    };
+    if paused {
+        js_paused(true);
+    }
+    let hwnd = OVERLAY_HWND.load(SeqCst) as HWND;
+    if !hwnd.is_null() {
+        unsafe { ShowWindow(hwnd, if paused { SW_HIDE } else { SW_SHOWNOACTIVATE }); }
+    }
+    if !paused {
+        js_paused(false);
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        if let Err(e) = tray.set_icon(Some(tray_image(paused))) {
+            log(&format!("tray icon update failed: {e}"));
+        }
+        match tray_menu(app, paused) {
+            Ok(m) => {
+                if let Err(e) = tray.set_menu(Some(m)) {
+                    log(&format!("tray menu update failed: {e}"));
+                }
+            }
+            Err(e) => log(&format!("tray menu build failed: {e}")),
+        }
+        log(&format!(
+            "tray: {} icon, menu {}",
+            if paused { "paused (eyes shut, grey)" } else { "running (full colour)" },
+            if paused { "Resume, Settings…, Quit" } else { "Pause, Settings…, Quit" }
+        ));
+    } else {
+        log("tray icon not found for update");
+    }
+}
+
+fn tray_quit(app: &AppHandle) {
+    {
+        let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        FALLBACK.store(true, SeqCst);
+        let mut restored = true;
+        if REPLACING.load(SeqCst) {
+            restored = unsafe { disable_replacement() };
+            if restored {
+                REPLACING.store(false, SeqCst);
+            }
+        }
+        // If Windows refused the restore, active stays set and the watcher keeps retrying
+        // after this process exits.
+        log(&format!("tray quit: normal pointer restored={restored}; exiting"));
+    }
+    app.remove_tray_by_id(TRAY_ID);
+    app.exit(0);
+}
+
+/// Settings is built in step D part 3; until then the menu entry says so honestly instead
+/// of opening an empty or fake window. Shown on its own thread so the menu and shortcut
+/// stay responsive while the message box is open.
+fn settings_placeholder() {
+    log("settings: placeholder (Settings is built in part 3)");
+    std::thread::spawn(|| unsafe {
+        let text = wide("Settings aren't ready yet.\nThe Settings window comes in a later step.");
+        let title = wide("Monkey Cursor");
+        MessageBoxW(ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    });
+}
+
 fn main() {
     // Keep the webview painting at full rate while the overlay is never focused.
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
@@ -378,6 +533,7 @@ fn main() {
     // Safe default: normal pointer visible beside Punch. `--replace` opts in to replacing it.
     let replace = std::env::args().any(|a| a == "--replace");
     FALLBACK.store(!replace, SeqCst);
+    REPLACE_MODE.store(replace, SeqCst);
 
     // Shared objects the watcher attaches to. Single instance per session.
     let (hmap, revoke, ready);
@@ -430,6 +586,27 @@ fn main() {
             OVERLAY_HWND.store(raw as isize, SeqCst);
             log(&format!("overlay shown on monitor ({l},{t},{w},{h}) click-through; replace={replace}"));
 
+            // Tray icon near the clock: full-colour Punch while running, grey eyes shut when
+            // paused. Menu events arrive on the main thread; handle them on a worker thread
+            // because tray updates and the Settings message box post back to the event loop.
+            let menu = tray_menu(app.handle(), false)?;
+            TrayIconBuilder::with_id(TRAY_ID)
+                .icon(tray_image(false))
+                .menu(&menu)
+                .tooltip("Monkey Cursor")
+                .on_menu_event(|app, event| {
+                    let id = event.id().as_ref().to_string();
+                    let app = app.clone();
+                    std::thread::spawn(move || match id.as_str() {
+                        "toggle-pause" => set_paused(&app, !PAUSED.load(SeqCst)),
+                        "settings" => settings_placeholder(),
+                        "quit" => tray_quit(&app),
+                        _ => {}
+                    });
+                })
+                .build(app)?;
+            log("tray icon added (running)");
+
             // Start the watcher through its launcher, which detaches the real watcher so it is
             // not a child of Punch and survives `taskkill /T` / ending the process tree.
             let watcher = std::env::current_exe()?.with_file_name("mc-watch.exe");
@@ -457,6 +634,7 @@ fn main() {
 
     app.run(|_app, event| match event {
         RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+            let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             FALLBACK.store(true, SeqCst);
             if REPLACING.swap(false, SeqCst) {
                 unsafe { disable_replacement() };
@@ -497,10 +675,14 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
             }
 
             // Heartbeat: only advances when both a new drawn frame appeared AND this loop saw it.
-            // A stuck webview or a stuck poll loop therefore both stop the heartbeat.
+            // A stuck webview or a stuck poll loop therefore both stop the heartbeat. While
+            // paused from the tray the overlay is hidden and the heartbeat stops; the pointer
+            // is already back, so the watcher has nothing to restore.
+            let paused = PAUSED.load(SeqCst);
             let js_clock = ptr::read_volatile(hb.add(common::OFF_JS_CLOCK) as *const u64);
             let js_stamp = ptr::read_volatile(hb.add(common::OFF_JS_STAMP) as *const u64);
-            if js_clock != last_js_clock && now.saturating_sub(js_stamp) < 500 {
+            let fresh_frame = !paused && js_clock != last_js_clock && now.saturating_sub(js_stamp) < 500;
+            if fresh_frame {
                 last_js_clock = js_clock;
                 ptr::write_volatile(hb.add(common::OFF_TICK) as *mut u64, now);
             }
@@ -508,7 +690,7 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
             // Re-raise the overlay above any topmost window that appeared later (menus, Start,
             // Task Manager on top), so the pointer marker never disappears behind it.
             let hwnd = OVERLAY_HWND.load(SeqCst) as HWND;
-            if !hwnd.is_null() && last_top.elapsed() >= Duration::from_millis(250) {
+            if !paused && !hwnd.is_null() && last_top.elapsed() >= Duration::from_millis(250) {
                 SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 last_top = Instant::now();
             }
@@ -528,9 +710,22 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
             // normal pointer stays visible (no sampled levels, no blocking hook).
             let raw_ok = RAW_OK.load(SeqCst) && !RAW_FAILED.load(SeqCst);
 
-            if !REPLACING.load(SeqCst) {
+            // Tray Pause/Resume and Quit share REPLACE_LOCK with these transitions, so a
+            // pause cannot interleave with hiding the pointer and leave it hidden.
+            let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            if PAUSED.load(SeqCst) {
+                if REPLACING.load(SeqCst) {
+                    // First restore failed: keep retrying (the watcher also restores once
+                    // the stalled heartbeat revokes).
+                    let ok = disable_replacement();
+                    if ok {
+                        REPLACING.store(false, SeqCst);
+                        log("paused: normal pointer restored on retry");
+                    }
+                }
+            } else if !REPLACING.load(SeqCst) {
                 if !FALLBACK.load(SeqCst) {
-                    if ready && watcher_alive && hotkey_ok && !revoked && raw_ok {
+                    if ready && watcher_alive && hotkey_ok && !revoked && raw_ok && fresh_frame {
                         if enable_replacement() {
                             REPLACING.store(true, SeqCst);
                             log("normal pointer hidden (watcher ready, shortcut registered)");
@@ -558,6 +753,7 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
                 REPLACING.store(false, SeqCst);
                 log(&format!("restored by Punch too ({why}, ok={ok}); fallback: normal pointer visible beside Punch"));
             }
+            drop(_g);
             std::thread::sleep(Duration::from_millis(8));
         }
     }

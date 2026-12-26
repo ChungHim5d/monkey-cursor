@@ -3,7 +3,31 @@
   window.monkeyCursorDesktop = true;
   const BESIDE = [36, 10];
   const BURST_SIZE = 56;
-  let left = 0, top = 0, scale = 1, burst = null;
+  let left = 0, top = 0, scale = 1, burst = null, burstCanvas = null;
+  // Paused from the tray: hold the page's animation frame and stop the bridge loop, so
+  // Punch stops completely. Resume releases the held frame and starts fresh.
+  const nativeRAF = window.requestAnimationFrame.bind(window);
+  const nativeCAF = window.cancelAnimationFrame.bind(window);
+  let paused = false, looping = false, loopId = 0, held = [];
+  const pendingFrames = new Map();
+  window.requestAnimationFrame = cb => {
+    if (paused) { held.push(cb); return 0; }
+    let id = 0;
+    id = nativeRAF(t => { pendingFrames.delete(id); cb(t); });
+    pendingFrames.set(id, cb);
+    return id;
+  };
+  window.cancelAnimationFrame = id => { if (pendingFrames.delete(id)) nativeCAF(id); };
+  function holdFrames(on) {
+    paused = on;
+    if (on) {
+      for (const [id, cb] of pendingFrames) { nativeCAF(id); held.push(cb); }
+      pendingFrames.clear();
+    } else {
+      const frames = held; held = [];
+      for (const cb of frames) window.requestAnimationFrame(cb);
+    }
+  }
   function setup() {
     const s = document.createElement('style');
     s.textContent = 'html,body{background:transparent!important}main,nav,#file{display:none!important}';
@@ -11,6 +35,7 @@
     // The burst can be outside Punch's canvas while he is chasing the pointer.
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;display:none';
+    burstCanvas = canvas;
     canvas.style.width = canvas.style.height = `${BURST_SIZE}px`;
     document.body.appendChild(canvas);
     const ctx = canvas.getContext('2d');
@@ -37,6 +62,7 @@
   // The web handler checks DOM ancestry, so dispatch on the body.
   const fire = (type, extra) => document.body.dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerType: 'mouse', clientX: petX, clientY: petY, ...extra}));
   function feed(s) {
+    if (paused) return;
     const [x, y, l, t, fallback, dpr] = s;
     left = l; top = t; scale = dpr;
     petX = (x - l) / dpr + (fallback ? BESIDE[0] : 0);
@@ -57,17 +83,39 @@
       }
     }
   }
+  function loop() {
+    if (paused) { looping = false; loopId = 0; return; }
+    if (!busy) {
+      busy = true;
+      invoke('tick', {clock, px: petX, py: petY, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, run: +pet.running, moving: +pet.moving})
+        .then(s => { busy = false; if (!paused) feed(s); }, () => { busy = false; });
+    }
+    loopId = nativeRAF(loop);
+  }
   function start() {
     invoke = window.__TAURI__.core.invoke;
-    const loop = () => {
-      if (!busy) {
-        busy = true;
-        invoke('tick', {clock, px: petX, py: petY, iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio, run: +pet.running, moving: +pet.moving})
-          .then(s => { busy = false; feed(s); }, () => { busy = false; });
-      }
-      requestAnimationFrame(loop);
-    };
-    requestAnimationFrame(loop);
+    startLoop();
   }
+  function startLoop() {
+    if (looping || paused || !invoke) return;
+    looping = true;
+    loopId = nativeRAF(loop);
+  }
+  window.__mcSetPaused = on => {
+    if (on === paused) return;
+    if (on) {
+      holdFrames(true);
+      if (loopId) { nativeCAF(loopId); loopId = 0; }
+      looping = false;
+      buttons = 0; desktopButtons = 0;
+      burst = null;
+      if (burstCanvas) burstCanvas.style.display = 'none';
+      pet.tap = 9;   // drop any half-drawn click animation; Resume starts fresh
+    } else {
+      lastX = lastY = undefined;   // first tick sends a fresh pointer position
+      holdFrames(false);
+      startLoop();
+    }
+  };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start); else start();
 })();

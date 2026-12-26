@@ -1,8 +1,9 @@
-# Monkey Cursor: Step C Windows test
+# Monkey Cursor: Windows app (Step D part 1)
 
-Small test of the desktop idea on Windows. The overlay embeds the repo's `index.html`
+Windows build of the desktop app. The overlay embeds the repo's `index.html`
 and draws Punch in a transparent, always-on-top, click-through window covering the
-monitor under the mouse.
+monitor under the mouse. Part 1 adds the tray icon and menu (Pause/Resume, Settings…,
+Quit). Step C pointer replacement, the watcher and the shortcut are unchanged.
 
 ## Build (needs Rust, MSVC Build Tools and the WebView2 runtime; already on this PC)
 
@@ -39,6 +40,49 @@ click immediately restarts the tap.
 
 `--fallback` is accepted too and means the safe default.
 
+## Tray icon and menu (part 1)
+
+Punch's face sits in the notification area near the clock (in the hidden icons
+overflow on Windows 11 until you drag it out). Clicking it opens the menu, in the
+order approved in `docs/app-design.html`: **Pause**, **Settings…**, separator,
+**Quit** with the Ctrl+Alt+Shift+M hint. While paused the icon is grey with his eyes
+shut and the first item reads **Resume**.
+
+- **Pause:** restores your normal pointer (in `--replace` mode) and hides Punch; the
+  tray icon and this program stay running. While paused his animation loop and click
+  handling stop completely: clicks and movement made while paused are ignored and never
+  replay. It keeps the normal pointer even during a later freeze, because nothing is
+  hidden while paused.
+- **Resume:** shows Punch again, starting fresh from the current pointer position. In
+  `--replace` mode the normal pointer is hidden
+  again only after the same safety checks as startup (watcher alive, shortcut
+  registered, Raw Input working, not revoked by the watcher after a freeze, and the
+  animation drawing fresh frames). If the watcher revoked earlier, Punch stays beside
+  the normal pointer instead.
+- **Settings…:** a placeholder for now; it says Settings come in a later step. Nothing
+  is saved or changed. The real Settings window is step D part 3.
+- **Quit:** restores your normal pointer, removes the tray icon, closes Monkey Cursor
+  and lets the watcher exit. If Windows refuses the restore, the watcher keeps trying
+  after exit, as with a crash.
+
+### Part 1 owner checks by hand
+
+1. Run `monkey-cursor-test.exe --replace`. Find Punch's face in the tray (open the
+   hidden icons chevron if needed). Click it: the menu shows Pause, Settings… and Quit
+   with Ctrl+Alt+Shift+M.
+2. Click **Pause**: the normal arrow returns at once, Punch disappears, and the tray
+   icon turns grey with shut eyes. Click it again: the menu now starts with Resume.
+3. Click **Resume**: the red-dot pointer and Punch return. Click a button in another
+   app: the click lands.
+4. Click the icon and choose **Settings…**: a small message says Settings aren't ready
+   yet. Click OK; Punch keeps working.
+5. Click the icon and choose **Quit**: the normal pointer is back, Punch and the tray
+   icon are gone.
+6. Repeat with no `--replace` (safe default): Pause hides Punch and keeps the normal
+   arrow; Resume brings him back beside the arrow.
+7. Pause, then press Ctrl+Alt+Shift+M: the app still quits. Crash, freeze in Resource
+   Monitor and sign-out still restore the pointer exactly as in Step C.
+
 ## Owner checks still to do by hand
 
 1. Double-click `monkey-cursor-test.exe`: the normal arrow stays visible; Punch follows
@@ -69,7 +113,22 @@ Moves the real mouse briefly; pointer replacement is only active during the chec
 pass `--replace`, a few seconds each. Writes `reports/desktop-evidence.log` and per-run app
 logs `reports/desktop-run-*.log`. It restores the normal pointer and stops its processes on exit.
 
-## What this test does not do
+## Tray icon artwork
 
-No tray icon, settings, sound or volume reactions, scrolling, loading detection, file-drag
-detection or Mac support. The mouse wheel is not forwarded in this test.
+`desktop/app/icons/tray-running.rgba` (full colour) and `tray-paused.rgba` (grey, eyes
+shut) are 32x32 RGBA renders of the approved `#a-small` and `#a-paused` symbols in
+`docs/app-design.html`, made by `python tests/make_tray_icons.py`. Re-run that script if
+the approved symbols change; `tests/tray_test.py icons` checks they still match.
+
+## Automated tray evidence
+
+    python tests/tray_test.py all
+
+Drives the real tray popup menu with synthetic mouse clicks; writes
+`reports/tray-evidence.log` and restores the pointer and stops its processes on exit.
+
+## What this build does not do yet
+
+No real volume, scroll, loading or file-drag inputs (part 2), no real Settings window
+(part 3), no welcome screen (part 4), no installer or start-with-computer (part 5), no
+update check (part 6) and no Mac support. The mouse wheel is not forwarded.
