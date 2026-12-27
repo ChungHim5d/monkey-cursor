@@ -1,12 +1,14 @@
 #!/bin/sh
 # Opens the real app from the DMG on a Mac CI runner and tests the red dot pointer.
-#   sh tests/mac_app_test.sh <dmg> <output folder> <test-hooks binary>
+#   sh tests/mac_app_test.sh <dmg> <output folder> <test-hooks binary> <part>
+# The parts are look, cursors, safety; each opens the app itself, so they run on separate machines.
 # Every line of result.txt is PASS, FAIL, NOT VERIFIED, CPU or INFO. Exits 1 on any FAIL.
 # The pictures and recording still need a person to look at them.
 set -u
-DMG="$1"; OUT="$2"; HOOKS_BIN="$3"; mkdir -p "$OUT"; RESULT="$OUT/result.txt"; : > "$RESULT"
+DMG="$1"; OUT="$2"; HOOKS_BIN="$3"; PART="$4"; mkdir -p "$OUT"; RESULT="$OUT/result.txt"; : > "$RESULT"
 APP="/Applications/Monkey Cursor.app"; LOG="$HOME/Library/Logs/MonkeyCursor.log"
 SETTINGS="$HOME/Library/Application Support/MonkeyCursor/settings.txt"
+case "$PART" in look|cursors|safety) ;; *) echo "FAIL unknown part $PART"; exit 1 ;; esac
 say() { echo "$*" | tee -a "$RESULT"; }
 pid() { pgrep -f 'MacOS/monkey-cursor($| --settings)' | head -1; }
 count() { pgrep -f 'MacOS/monkey-cursor($| --settings)' | wc -l | tr -d ' '; }
@@ -31,6 +33,10 @@ back() {  # <case>: the normal pointer is showing and no dot is left
   if [ "$s" = "visible=1 dot=0" ]; then say "PASS $1: normal pointer back ($s)"; else say "FAIL $1: $s"; fi
   screencapture -x -C "$OUT/safety-$(echo "$1" | tr -c 'a-z' '-').png"
 }
+again() {  # <case>: the red dot comes back without a restart (retries are at most 8 s apart)
+  i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i + 1)); done
+  if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS $1: red dot back by itself in about $((i / 2)) s"; else say "FAIL $1: red dot did not come back ($(state))"; fi
+}
 
 say "INFO machine: $(uname -m), $(sysctl -n machdep.cpu.brand_string), $(sysctl -n hw.ncpu) cores, $(($(sysctl -n hw.memsize) / 1073741824)) GB, macOS $(sw_vers -productVersion)"
 system_profiler SPDisplaysDataType | grep -i "resolution\|refresh" | sed 's/^ */INFO /' | tee -a "$RESULT"
@@ -47,6 +53,7 @@ if ! grep -qa 'mc-test-' "$APP/Contents/MacOS/monkey-cursor" && grep -qa 'mc-tes
   say "PASS the delivered app has no test switches"
 else say "FAIL test switches: check the delivered app"; fi
 
+if [ "$PART" = cursors ]; then
 # ---- what macOS itself draws over text, a link and a window edge, before Punch is open ----
 printf '%s\n' '{\rtf1\ansi\fs96 {\field{\*\fldinst HYPERLINK "https://example.com"}{\fldrslt LINK LINK LINK LINK LINK LINK}}\par\fs48 plain text plain text plain text\par plain text plain text plain text\par}' > "$OUT/cursors.rtf"
 open -a TextEdit "$OUT/cursors.rtf"; sleep 6
@@ -57,7 +64,9 @@ if [ $# = 4 ]; then
     "$P" moveto ${kind#*:}; sleep 1; screencapture -x -C "$OUT/full.png"; "$P" crop "$OUT/full.png" "$OUT/cursor-${kind%%:*}-native.png"
   done
 else say "NOT VERIFIED cursor shapes: no TextEdit window"; fi
+fi
 
+if [ "$PART" = look ]; then
 # ---- default is the normal pointer ----
 rm -f "$LOG" "$SETTINGS"; "$P" move 0 0; open "$APP"; sleep 7
 if [ "$(state)" = "visible=1 dot=0" ] && [ "$(watchers)" = 0 ]; then say "PASS default keeps the normal pointer"; else say "FAIL default: $(state)"; fi
@@ -86,7 +95,9 @@ wait $rec; if [ -s "$OUT/recording.mov" ]; then say "INFO screen recording saved
 "$P" wiggle 14 & w=$!; sleep 2; say "CPU red dot, moving: $(python3 tests/mac_cpu.py 10)"; wait $w
 sleep 2; say "CPU red dot, still: $(python3 tests/mac_cpu.py 3)"
 sleep 6; say "CPU red dot, asleep: $(python3 tests/mac_cpu.py 15)"
+fi
 
+if [ "$PART" = cursors ]; then
 # ---- cursor shapes with the red dot on ----
 if [ -n "${LINK:-}" ]; then
   # which cursor macOS reports over text: nothing open, then Punch in four states
@@ -95,7 +106,7 @@ if [ -n "${LINK:-}" ]; then
     say "INFO over text, $1: $("$P" shapes $TEXT 6)"
   }
   cleanup; sleep 2; over_text "Punch not running"
-  # straight from starting Punch: the case 1.2.11 got wrong, scored this time
+  # straight from starting Punch: the case 1.2.11 and 1.2.12 got wrong
   for n in 1 2 3; do
     start dot; over_text "red dot just started, go $n"
     if tail -1 "$RESULT" | grep -q "ibeam=100%"; then say "PASS I-beam straight after start, go $n"; else say "FAIL I-beam straight after start, go $n"; fi
@@ -110,6 +121,27 @@ if [ -n "${LINK:-}" ]; then
   done
 fi
 
+# ---- writing in TextEdit, then the Dock: both can show the system cursor again ----
+one() {  # <label>: the dot is the only pointer now
+  s="$(state)"; if [ "$s" = "visible=0 dot=1" ]; then say "PASS $1: $s"; else say "FAIL $1: $s"; fi
+}
+if [ -n "${TEXT:-}" ]; then
+  "$P" watch "$(pid)" 40 > "$OUT/typing.txt" & w=$!
+  open -a TextEdit; "$P" moveto $TEXT; "$P" click left; i=0
+  while kill -0 $w 2>/dev/null; do
+    for k in 0 1 2 3; do "$P" key $k; done
+    "$P" moveto $((${TEXT% *} - i % 5 * 9)) ${TEXT#* }; i=$((i + 1))
+    if [ $((i % 5)) = 0 ]; then "$P" moveto 180 12; "$P" click left; sleep 0.5; "$P" key 53; "$P" moveto $TEXT; "$P" click left; fi
+  done
+  if wait $w; then say "PASS 40 s writing in TextEdit: $(cat "$OUT/typing.txt")"; else say "FAIL 40 s writing in TextEdit: $(cat "$OUT/typing.txt")"; fi
+  one "after writing in TextEdit"
+fi
+set -- $(osascript -e 'tell application "System Events" to tell process "Dock" to get {position, size} of list 1' 2>/dev/null | tr -d ,)
+if [ $# = 4 ]; then
+  for x in $(($1 + 30)) $(($1 + $3 / 2)) $(($1 + $3 - 40)); do "$P" moveto $x $(($2 + $4 / 2)); sleep 1; one "over the Dock at $x"; done
+  "$P" move 0 0; sleep 1; one "after leaving the Dock"
+else say "NOT VERIFIED the Dock: its place could not be read"; fi
+
 # ---- five minutes of switching between apps ----
 "$P" watch "$(pid)" 300 > "$OUT/switching.txt" & w=$!
 i=0
@@ -120,7 +152,9 @@ while kill -0 $w 2>/dev/null; do
 done
 if wait $w; then say "PASS 5 minutes switching apps: $(cat "$OUT/switching.txt")"; else say "FAIL 5 minutes switching apps: $(cat "$OUT/switching.txt")"; fi
 killall TextEdit Calculator "System Settings" 2>/dev/null
+fi
 
+if [ "$PART" = safety ]; then
 # ---- every way out gives the normal pointer back ----
 gone() { if kill -0 "$1" 2>/dev/null; then say "FAIL $2: the app is still running"; fi; }
 dot_on "force quit" && { p="$(pid)"; kill -9 "$p"; sleep 3; gone "$p" "force quit"; back "force quit"; }
@@ -134,31 +168,33 @@ if dot_on "freeze"; then
   gone "$p" "freeze"
   back "freeze"; killall osascript 2>/dev/null
 fi
-dot_on "watcher killed" && { pkill -9 -f 'MacOS/monkey-cursor --watch'; sleep 3; back "watcher killed"; }
+dot_on "watcher killed" && { pkill -9 -f 'MacOS/monkey-cursor --watch'; sleep 0.5; back "watcher killed"; again "watcher killed"; }
 for key in option command; do
   dot_on "shortcut $key" && { p="$(pid)"; "$P" hotkey $key; sleep 3; gone "$p" "shortcut $key"; back "shortcut $key"; }
 done
-# a cursor that will not stay hidden: normal pointer at once, the dot again 5 s later, off after three
+# whatever goes wrong: the normal pointer at once, and the dot again by itself once it has passed
 start dot "$HOOKS"
-for n in 1 2 3; do
-  touch /tmp/mc-test-stuck; sleep 1; back "cursor will not stay hidden, go $n"; rm -f /tmp/mc-test-stuck; sleep 7
-  want="visible=0 dot=1"; [ $n = 3 ] && want="visible=1 dot=0"
-  if [ "$(state)" = "$want" ]; then say "PASS after go $n: $want"; else say "FAIL after go $n: $(state), wanted $want"; fi
+for n in 1 2 3 4 5; do
+  touch /tmp/mc-test-stuck; sleep 1; back "cursor will not stay hidden, go $n"; rm -f /tmp/mc-test-stuck
+  again "cursor will not stay hidden, go $n"
 done
 start dot "$HOOKS" hide-fails
-if grep -q "red dot off until restart: the normal pointer could not be hidden" "$LOG"; then back "simulated hide failure"
-else say "FAIL simulated hide failure: not in the log ($(state))"; fi
+back "simulated hide failure"; rm -f /tmp/mc-test-hide-fails; again "simulated hide failure"
 # the menu: click Punch's face in the menu bar, then the row (its height on the screen)
 for item in Pause:40 Quit:84; do
   name="${item%:*}"
   dot_on "menu $name" || continue
   if "$P" menu "$(pid)" ${item#*:} "$OUT/menu-$name.png"; then
     sleep 3
-    if { [ "$name" = Pause ] && tail -5 "$LOG" | grep -q paused; } || { [ "$name" = Quit ] && [ "$(count)" = 0 ]; }; then back "menu $name"
+    if { [ "$name" = Pause ] && tail -5 "$LOG" | grep -q paused; } || { [ "$name" = Quit ] && [ "$(count)" = 0 ]; }; then
+      back "menu $name"
+      [ "$name" = Pause ] && { "$P" menu "$(pid)" 40 "$OUT/menu-Resume.png"; again "menu Resume"; }
     else say "NOT VERIFIED menu $name: the click on the row did nothing"; fi
   else say "NOT VERIFIED menu $name: no menu bar item found"; fi
 done
+fi
 
+if [ "$PART" = look ]; then
 # ---- clicks, scroll, volume (pictures for a person to judge) ----
 open -a Finder; start dot
 for b in left right middle; do
@@ -177,7 +213,8 @@ elif grep -q "volume not readable" "$LOG"; then say "NOT VERIFIED volume: the ru
 else say "FAIL volume reactions: '$got'"; fi
 
 # ---- screen edges and corners ----
-for at in "1 1" "512 1" "1022 1" "1 384" "1022 384" "1 766" "512 766" "1022 766"; do
+set -- $("$P" screen); R=$(($1 - 2)); B=$(($2 - 2))
+for at in "1 1" "$((R / 2)) 1" "$R 1" "1 $((B / 2))" "$R $((B / 2))" "1 $B" "$((R / 2)) $B" "$R $B"; do
   "$P" moveto $at; sleep 1.5
   s="$(state)"; d="$("$P" punch "$(pid)")" && [ "$s" = "visible=0 dot=1" ] && say "PASS edge $at: $s $d" || say "FAIL edge $at: $s $d"
   screencapture -x "$OUT/edge-$(echo "$at" | tr ' ' '_').png"
@@ -216,6 +253,7 @@ setting dark 692 285 theme=dark
 setting light 539 285 theme=light
 press 759 180; press 833 22
 if "$P" window "Monkey Cursor" | grep -q " 864 "; then say "FAIL settings close button"; else say "PASS settings close button"; fi
+fi
 
 cleanup; sleep 2
 if [ "$(count)$(watchers)" = 00 ]; then say "PASS nothing left running"; else say "FAIL processes left"; fi

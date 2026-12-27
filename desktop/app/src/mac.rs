@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.12 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.13 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -124,9 +124,9 @@ impl Settings {
         s
     }
 
-    fn to_json(&self, blocked: bool) -> String {
+    fn to_json(&self) -> String {
         format!(
-            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":false,\"blocked\":{blocked},\"captures\":true,\"captures.note\":\"\",\"update.auto\":false,\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[]}}",
+            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":false,\"blocked\":false,\"captures\":true,\"captures.note\":\"\",\"update.auto\":false,\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[]}}",
             self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name(), env!("CARGO_PKG_VERSION")
         )
     }
@@ -387,7 +387,7 @@ fn start_timer(win: WebviewWindow) {
 fn tick(window: WebviewWindow, clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64, _moving: f64) -> Vec<f64> {
     let _ = clock;
     if SETTINGS_CHANGED.swap(false, SeqCst) {
-        let json = current_settings().to_json(pointer::blocked());
+        let json = current_settings().to_json();
         let _ = window.eval(&format!("window.__mcSettings && window.__mcSettings({json})"));
     }
     let (x, y) = pointer_pos();
@@ -467,7 +467,7 @@ fn open_release_page() {
 
 #[tauri::command]
 fn get_settings() -> String {
-    current_settings().to_json(pointer::blocked())
+    current_settings().to_json()
 }
 
 #[tauri::command]
@@ -805,7 +805,7 @@ mod tests {
         assert_eq!(Settings::from_file(&s.to_file()), s);
         s.set("pointer", "nonsense");
         assert!(s.pointer_dot);
-        assert!(s.to_json(true).contains("\"pointer\":\"dot\",\"size\":\"large\""));
+        assert!(s.to_json().contains("\"pointer\":\"dot\",\"size\":\"large\""));
     }
 
     #[test]

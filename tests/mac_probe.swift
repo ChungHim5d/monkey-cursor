@@ -52,6 +52,8 @@ case "move":
 case "moveto":  // absolute
     let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
     CGWarpMouseCursorPosition(p); mouse(p); usleep(200_000)
+case "screen":  // size of the main display
+    print("\(Int(screen.width)) \(Int(screen.height))")
 case "wiggle":
     for i in 0..<Int(Double(a[1])! * 60) {
         let t = Double(i) / 30

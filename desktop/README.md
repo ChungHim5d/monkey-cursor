@@ -276,7 +276,7 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.12)
+## Mac test build (1.2.13)
 
 Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, settings),
 `app/src/mac_pointer.rs` (red dot and its safety) and `app/src/mac.js` (page side).
@@ -285,12 +285,13 @@ Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, sett
 - **Red dot** (off by default) hides the system cursor, using the private
   `SetsCursorInBackground` switch, and draws the dot, or a copy of macOS's current cursor,
   in a tiny click-through window at the mouse.
-- Pause, Quit and failures show the cursor again; after a crash or force quit macOS does;
+- The switch is on only while hiding or showing: left on, our window's arrow replaces the I-beam.
+- Pause, Quit and failures show the cursor again; after a failure the dot is retried within 8 s; after a crash or force quit macOS does;
   a frozen app is killed by a second copy of the program (`--watch`).
 
 Build (needs a Mac with Rust; one universal DMG, ad-hoc signing only):
 
     sh desktop/mac-release.sh
 
-The `mac-test` branch builds and tests it on GitHub's Apple-chip runner
-(`.github/workflows/mac-test.yml`, `tests/mac_app_test.sh`). Intel is compiled there, not run.
+The `mac-test` branch builds it and tests it on GitHub's Intel and Apple-chip runners
+(`.github/workflows/mac-test.yml`, `tests/mac_app_test.sh`).

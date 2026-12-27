@@ -1,7 +1,7 @@
 name: mac-test
 
-# One job on GitHub's free Apple-chip runner: builds the universal test app and DMG (Intel
-# included) and tests it there. No release, no tags, no Apple signing. Only mac-test.
+# GitHub's free runners build the universal test app and DMG, then test it on an Intel Mac and an
+# Apple-chip Mac, in three parts side by side. No release, no tags, no Apple signing. Only mac-test.
 on:
   push:
     branches: [mac-test]
@@ -10,26 +10,15 @@ on:
 permissions:
   contents: read
 
+env:
+  DMG: desktop/dist/Monkey-Cursor-1.2.13-universal.dmg
+
 jobs:
-  lab:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [dock]
+  build:
     runs-on: macos-15-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - run: sh tests/mac_cursor_lab.sh ${{ matrix.part }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lab-${{ matrix.part }}
-          path: lab
-  mac:
-    if: ${{ !contains(github.event.head_commit.message, 'cursor lab') }}
-    runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 40
+    outputs:
+      key: ${{ steps.dmg.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -54,9 +43,9 @@ jobs:
         working-directory: desktop
         run: |
           sh mac-release.sh
-          cargo build --release --locked --target aarch64-apple-darwin --features test-hooks
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin --features test-hooks
           mkdir -p dist/test-hooks
-          cp target/aarch64-apple-darwin/release/monkey-cursor dist/test-hooks/
+          lipo -create -output dist/test-hooks/monkey-cursor target/*-apple-darwin/release/monkey-cursor
       - uses: actions/cache/save@v4
         if: steps.dmg.outputs.cache-hit != 'true'
         with:
@@ -64,12 +53,29 @@ jobs:
           key: ${{ steps.dmg.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.12
-          path: desktop/dist/Monkey-Cursor-1.2.12-universal.dmg
+          name: mac-test-1.2.13
+          path: ${{ env.DMG }}
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
+        part: [look, cursors, safety]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: desktop/dist
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
       - name: Test the app from the DMG
-        run: sh tests/mac_app_test.sh desktop/dist/Monkey-Cursor-1.2.12-universal.dmg out desktop/dist/test-hooks/monkey-cursor
+        run: sh tests/mac_app_test.sh "$DMG" out desktop/dist/test-hooks/monkey-cursor ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-test-evidence
+          name: evidence-${{ matrix.os }}-${{ matrix.part }}
           path: out

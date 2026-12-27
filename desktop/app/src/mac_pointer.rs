@@ -6,7 +6,7 @@
 // on a failing hide, a cursor that will not stay hidden, or a crash.
 //
 // Getting the normal pointer back:
-// - Pause, Quit, the shortcut and every failure below show it again (restore()).
+// - Pause, Quit, the shortcut and every failure below show it again (stop()).
 // - A crash or force quit: macOS itself drops a dead process's cursor hiding.
 // - A freeze: a second copy of this program (--watch) stops hearing from the main thread and
 //   kills Punch, which makes it the force quit case.
@@ -48,15 +48,13 @@ enum Look {
     Copy { w: f64, h: f64, hx: f64, hy: f64 },
 }
 
-/// The pointer window never changes size, with the hot spot always at its centre: resizing it
-/// under the mouse is what we suspect makes macOS fall back to the arrow (I-beam, 1.2.11).
+/// The pointer window never changes size; the hot spot is always at its centre.
 const SIDE: f64 = 128.0;
 
 struct Shown {
     window: Retained<NSWindow>,
     view: Retained<NSImageView>,
     look: Look,
-    hides: u32,
     ticks: u64,
     failed_hides: u32,
     unseen: u32,
@@ -69,16 +67,11 @@ struct Shown {
 struct State {
     shown: Option<Shown>,
     watcher: Option<Child>,
-    blocked: bool, // something failed: the normal pointer until Punch is restarted
-    wait: u32,     // ticks before trying again
-    strikes: u32,  // times in a row the normal pointer would not stay hidden
+    wait: u32,  // ticks before trying again
+    fails: u32, // times in a row the dot had to give way to the normal pointer
 }
 
 thread_local!(static STATE: RefCell<State> = RefCell::new(State::default()));
-
-pub fn blocked() -> bool {
-    STATE.with_borrow(|s| s.blocked)
-}
 
 /// Whether a test-build switch is on. Always false in the DMG.
 pub fn hook(_name: &str) -> bool {
@@ -88,15 +81,11 @@ pub fn hook(_name: &str) -> bool {
     false
 }
 
-fn hide_cursor() {
-    if !hook("hide-fails") {
-        unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
-    }
-}
-
-/// CoreGraphics only lets the front app hide the cursor unless this private switch is set.
+/// CoreGraphics only lets the front app hide the cursor unless this private switch is on. It is on
+/// only while hiding or showing: left on, the arrow AppKit sets for our own pointer window also
+/// counts, and replaces the I-beam of the app underneath (seen on Intel and Apple runners).
 /// Looked up at run time: without it Punch starts and simply keeps the normal pointer.
-fn allow_background_cursor() -> bool {
+fn background_cursor(on: bool) -> bool {
     type Conn = unsafe extern "C" fn() -> u32;
     type SetProp = unsafe extern "C" fn(u32, u32, *const c_void, *const c_void) -> i32;
     unsafe {
@@ -111,10 +100,32 @@ fn allow_background_cursor() -> bool {
         }
         let conn: Conn = std::mem::transmute::<*mut c_void, Conn>(conn);
         let set: SetProp = std::mem::transmute::<*mut c_void, SetProp>(set);
-        let (key, yes) = (CFString::new("SetsCursorInBackground"), CFBoolean::true_value());
+        let (key, value) = (CFString::new("SetsCursorInBackground"), CFBoolean::from(on));
         let id = conn();
-        set(id, id, key.as_concrete_TypeRef() as *const c_void, yes.as_concrete_TypeRef() as *const c_void) == 0
+        set(id, id, key.as_concrete_TypeRef() as *const c_void, value.as_concrete_TypeRef() as *const c_void) == 0
     }
+}
+
+/// Hides the system cursor. `again`: we already hid it once, so that is taken back first, because
+/// on a real Intel Mac hiding a second time on top did nothing. One show always undoes it.
+fn hide_cursor(again: bool) -> bool {
+    let allowed = background_cursor(true);
+    if allowed && !hook("hide-fails") {
+        unsafe {
+            if again {
+                CGDisplayShowCursor(CGMainDisplayID());
+            }
+            CGDisplayHideCursor(CGMainDisplayID());
+        }
+    }
+    background_cursor(false);
+    allowed
+}
+
+fn show_cursor() {
+    background_cursor(true);
+    unsafe { CGDisplayShowCursor(CGMainDisplayID()) };
+    background_cursor(false);
 }
 
 /// Our pointer window cannot be seen on a locked or sleeping screen, so the normal one must be.
@@ -219,8 +230,6 @@ fn place(shown: &Shown, mouse: NSPoint) {
     }
 }
 
-const STUCK: &str = "the normal pointer would not stay hidden";
-
 /// Never two pointers: if anything showed the system cursor, our window goes at once and the
 /// cursor is hidden again. A reason when it will not stay hidden.
 fn keep_hidden(shown: &mut Shown, hz: f64) -> Option<&'static str> {
@@ -233,15 +242,14 @@ fn keep_hidden(shown: &mut Shown, hz: f64) -> Option<&'static str> {
         return None;
     }
     shown.window.orderOut(None);
-    hide_cursor();
-    shown.hides += 1;
+    hide_cursor(true);
     if hidden() {
         shown.window.orderFrontRegardless();
         shown.failed_hides = 0;
         return None;
     }
     shown.failed_hides += 1;
-    (shown.failed_hides > (hz / 5.0) as u32).then_some(STUCK)
+    (shown.failed_hides > (hz / 5.0) as u32).then_some("the normal pointer would not stay hidden")
 }
 
 /// Another app came to the front: check now rather than at the next tick.
@@ -290,9 +298,6 @@ fn make_window(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSImageVi
 
 fn start(state: &mut State, mouse: NSPoint) -> Result<(), &'static str> {
     let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
-    if !allow_background_cursor() {
-        return Err("macOS does not let a background app hide the pointer");
-    }
     let watcher = Command::new(std::env::current_exe().map_err(|_| "no program path")?)
         .arg("--watch")
         .stdin(Stdio::piped())
@@ -303,17 +308,18 @@ fn start(state: &mut State, mouse: NSPoint) -> Result<(), &'static str> {
     let (window, view) = make_window(mtm);
     let mut shown = Shown {
         window, view, look: Look::Copy { w: 0.0, h: 0.0, hx: 0.0, hy: 0.0 },
-        hides: 0, ticks: 0, failed_hides: 0, unseen: 0, no_image: 0, mouse, still: 0,
+        ticks: 0, failed_hides: 0, unseen: 0, no_image: 0, mouse, still: 0,
     };
     state.watcher = Some(watcher);
     if !apply(&mut shown) {
         return Err("the current pointer could not be read");
     }
     place(&shown, mouse);
-    hide_cursor();
-    shown.hides = 1;
+    if !hide_cursor(false) {
+        return Err("macOS does not let a background app hide the pointer");
+    }
     if unsafe { CGCursorIsVisible() } != 0 {
-        unsafe { CGDisplayShowCursor(CGMainDisplayID()) };
+        show_cursor();
         return Err("the normal pointer could not be hidden");
     }
     shown.window.orderFrontRegardless();
@@ -324,9 +330,7 @@ fn start(state: &mut State, mouse: NSPoint) -> Result<(), &'static str> {
 fn stop(state: &mut State) {
     if let Some(shown) = state.shown.take() {
         shown.window.orderOut(None);
-        for _ in 0..shown.hides {
-            unsafe { CGDisplayShowCursor(CGMainDisplayID()) };
-        }
+        show_cursor();
         log("normal pointer shown");
     }
     // closing its input tells the watcher to leave
@@ -351,11 +355,14 @@ pub fn frame(wanted: bool, mouse: NSPoint, hz: f64, pressed: bool) {
         let slow = (hz / 10.0).max(1.0) as u64; // about 10 times a second
         if state.shown.is_none() {
             state.wait = state.wait.saturating_sub(1);
-            if !wanted || state.blocked || state.wait > 0 || screen_away() {
+            if !wanted {
+                (state.wait, state.fails) = (0, 0); // choosing the dot again, or Resume, tries at once
+            }
+            if !wanted || state.wait > 0 || screen_away() {
                 return;
             }
             if let Err(why) = start(state, mouse) {
-                block(state, why);
+                give_up(state, why, hz);
             }
             return;
         }
@@ -393,41 +400,24 @@ pub fn frame(wanted: bool, mouse: NSPoint, hz: f64, pressed: bool) {
             let seen = shown.window.occlusionState().contains(NSWindowOcclusionState::Visible);
             shown.unseen = if seen || shown.ticks <= hz as u64 / 2 { 0 } else { shown.unseen + 1 };
         }
-        let covered = shown.unseen >= 2;
+        if shown.unseen >= 2 {
+            why = why.or(Some("the pointer window could not be seen"));
+        }
         if let Some(why) = why {
             give_up(state, why, hz);
-        } else if covered {
-            // the normal pointer now, and another try shortly
-            log("the pointer window could not be seen");
-            stop(state);
-            state.wait = (hz * 5.0) as u32;
         }
     });
 }
 
-/// The normal pointer now. A cursor that would not stay hidden is often a passing thing, so the
-/// dot is tried again 5 s later; the third time within a minute of each other it stays off.
+/// The normal pointer now, and another try after 1, 2, 4, then every 8 s: what goes wrong (the
+/// Dock keeps the cursor for itself, for one) passes, so the dot is never off until a restart.
 fn give_up(state: &mut State, why: &str, hz: f64) {
-    let Some(shown) = state.shown.as_ref() else { return };
-    if why != STUCK {
-        return block(state, why);
-    }
-    if shown.ticks > hz as u64 * 60 {
-        state.strikes = 0;
-    }
-    state.strikes += 1;
-    log(&format!("{why} (time {} of 3, after {:.0} s, hidden {} times)", state.strikes, shown.ticks as f64 / hz, shown.hides));
-    if state.strikes >= 3 {
-        return block(state, why);
-    }
+    let ran = state.shown.as_ref().map_or(0.0, |s| s.ticks as f64 / hz);
+    state.fails = if ran > 10.0 { 1 } else { state.fails + 1 };
+    let secs = 1u32 << (state.fails - 1).min(3);
+    log(&format!("normal pointer for {secs} s: {why} (dot was on for {ran:.0} s)"));
     stop(state);
-    state.wait = (hz * 5.0) as u32;
-}
-
-fn block(state: &mut State, why: &str) {
-    log(&format!("red dot off until restart: {why}"));
-    state.blocked = true;
-    stop(state);
+    state.wait = (hz * f64::from(secs)) as u32;
 }
 
 /// The second process. It only ever does one thing: if the main thread goes quiet, kill Punch,
