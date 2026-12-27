@@ -1,4 +1,4 @@
-// All macOS code for Monkey Cursor (1.2.0 test build).
+// All macOS code for Monkey Cursor (1.2.1 test build).
 //
 // Default is My normal pointer: the arrow stays visible and Punch sits beside it.
 // "Try red dot" in the menu bar asks macOS to draw a red-dot system cursor instead of the
@@ -7,14 +7,17 @@
 // separate watcher (mc-watch) restores the arrow after quit, crash, freeze or force quit.
 #[path = "../../common.rs"]
 mod common;
+#[path = "../../mac_common.rs"]
+mod mac_common;
+use mac_common::{now_ms, SHM_NAME};
 
 use std::collections::VecDeque;
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_void, CString};
 use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering::*};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use block2::RcBlock;
 use core_foundation::base::TCFType;
@@ -30,11 +33,10 @@ use objc2_foundation::{NSPoint, NSSize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
 
-// ---- shared state with the watcher (POSIX shared memory; same name in watcher/src/mac.rs) ----
-const SHM_NAME: &str = "/monkey-cursor-hb-v1";
-const LOCK_NAME: &str = "/monkey-cursor-lock-v1";
+// ---- shared state with the watcher (POSIX shared memory; name in ../../mac_common.rs) ----
+const LOCK_PATH: &str = "/tmp/monkey-cursor-lock-v1";
 const RED_DOT_LIMIT_MS: u64 = 60_000; // the red dot always returns to the normal arrow after this
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -45,29 +47,6 @@ extern "C" {
     fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGDisplayBounds(display: u32) -> CGRect;
 }
-
-extern "C" {
-    fn shm_open(name: *const c_char, oflag: c_int, mode: u32) -> c_int;
-    fn shm_unlink(name: *const c_char) -> c_int;
-    fn ftruncate(fd: c_int, len: i64) -> c_int;
-    fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
-    #[link_name = "open"]
-    fn c_open(path: *const c_char, oflag: c_int, ...) -> c_int;
-    fn flock(fd: c_int, op: c_int) -> c_int;
-    fn close(fd: c_int) -> c_int;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
-}
-
-const O_RDWR: c_int = 2;
-const O_CREAT: c_int = 0o100;
-const PROT_READ: c_int = 1;
-const PROT_WRITE: c_int = 2;
-const MAP_SHARED: c_int = 1;
-const LOCK_EX: c_int = 2;
-const LOCK_NB: c_int = 4;
-const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
-const RTLD_LAZY: c_int = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -87,7 +66,7 @@ struct CGRect {
     origin: CGPoint,
     size: CGSize,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Display {
     x: f64,
     y: f64,
@@ -102,30 +81,37 @@ static PAUSED: AtomicBool = AtomicBool::new(false);
 static USER_PAUSED: AtomicBool = AtomicBool::new(false);
 static REPLACE_LOCK: Mutex<()> = Mutex::new(());
 static HB: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
-static UNION_ORIGIN: OnceLock<(f64, f64)> = OnceLock::new();
-static DISPLAYS: OnceLock<Vec<Display>> = OnceLock::new();
+static ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0)); // overlay top-left
+static BUTTON_HELD: AtomicBool = AtomicBool::new(false);
+static APP: OnceLock<AppHandle> = OnceLock::new();
 static TRY_RED_DOT: AtomicBool = AtomicBool::new(false);
 static HOTKEY_OK: AtomicBool = AtomicBool::new(false);
-static START: OnceLock<Instant> = OnceLock::new();
-static LOG_LAST: AtomicU64 = AtomicU64::new(0);
-static MESSAGE: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn now_ms() -> u64 {
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
-}
 
 fn log(msg: &str) {
-    if let Ok(path) = std::env::var("MC_LOG") {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "[punch {}] {msg}", now_ms());
-        }
+    mac_common::log_line("punch", msg);
+}
+
+/// Logs why Punch is closing or cannot start, and says so on screen: never a silent quit.
+fn fail(reason: &str) {
+    log(reason);
+    let script = format!("display alert \"Monkey Cursor\" message \"{reason}\" giving up after 30");
+    let _ = std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).spawn();
+}
+
+/// Runs AppKit work on the main thread and waits for the result. None if the app is gone.
+/// The main thread must never block on REPLACE_LOCK, or a caller holding it would deadlock.
+fn on_main<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if MainThreadMarker::new().is_some() {
+        return Some(f());
     }
+    let (tx, rx) = std::sync::mpsc::channel();
+    APP.get()?.run_on_main_thread(move || { let _ = tx.send(f()); }).ok()?;
+    rx.recv_timeout(Duration::from_secs(1)).ok()
 }
 
 // ---- displays and pointer (Quartz coordinates: points, origin top-left of the main display) ----
-fn displays() -> &'static Vec<Display> {
-    DISPLAYS.get_or_init(|| unsafe {
+fn displays() -> Vec<Display> {
+    unsafe {
         let mut ids = [0u32; 16];
         let mut count = 0u32;
         if CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut count) != 0 {
@@ -138,21 +124,26 @@ fn displays() -> &'static Vec<Display> {
                 Display { x: b.origin.x, y: b.origin.y, w: b.size.width, h: b.size.height }
             })
             .collect()
-    })
+    }
 }
 
-fn union_of(ds: &[Display]) -> (f64, f64, f64, f64) {
-    if ds.is_empty() {
-        return (0.0, 0.0, 1920.0, 1080.0);
+/// The display under the pointer. The overlay covers only that one, because with macOS
+/// "Displays have separate Spaces" one window cannot show across two screens.
+fn display_at(ds: &[Display], (x, y): (f64, f64)) -> Display {
+    ds.iter()
+        .find(|d| x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h)
+        .or(ds.first())
+        .copied()
+        .unwrap_or(Display { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 })
+}
+
+/// Moves the overlay (main thread only). Also covers displays being added or removed.
+fn place(win: &WebviewWindow, d: Display) {
+    let _ = win.set_size(LogicalSize::new(d.w, d.h));
+    let _ = win.set_position(LogicalPosition::new(d.x, d.y));
+    if let Ok(mut o) = ORIGIN.lock() {
+        *o = (d.x, d.y);
     }
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    for d in ds {
-        x0 = x0.min(d.x);
-        y0 = y0.min(d.y);
-        x1 = x1.max(d.x + d.w);
-        y1 = y1.max(d.y + d.h);
-    }
-    (x0, y0, x1 - x0, y1 - y0)
 }
 
 fn pointer_pos() -> (f64, f64) {
@@ -177,16 +168,16 @@ type SetPropFn = unsafe extern "C" fn(u32, u32, *const c_void, *const c_void) ->
 /// so a Mac without them still starts and simply never replaces the pointer.
 fn allow_background_cursor() -> bool {
     unsafe {
-        let mut a = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
-        let mut b = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        let mut a = libc::dlsym(libc::RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
+        let mut b = libc::dlsym(libc::RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
         if a.is_null() || b.is_null() {
-            let h = dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), RTLD_LAZY);
+            let h = libc::dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), libc::RTLD_LAZY);
             if !h.is_null() {
                 if a.is_null() {
-                    a = dlsym(h, c"_CGSDefaultConnection".as_ptr());
+                    a = libc::dlsym(h, c"_CGSDefaultConnection".as_ptr());
                 }
                 if b.is_null() {
-                    b = dlsym(h, c"CGSSetConnectionProperty".as_ptr());
+                    b = libc::dlsym(h, c"CGSSetConnectionProperty".as_ptr());
                 }
             }
         }
@@ -223,7 +214,7 @@ unsafe fn same_cursor(a: *mut NSCursor, b: *mut NSCursor) -> bool {
 
 /// True while macOS reports the cursor at `addr` as the one currently shown.
 fn showing(addr: usize) -> bool {
-    addr != 0 && unsafe { same_cursor(system_cursor_ptr(), addr as *mut NSCursor) }
+    addr != 0 && on_main(move || unsafe { same_cursor(system_cursor_ptr(), addr as *mut NSCursor) }) == Some(true)
 }
 
 /// Builds the 32x32 red-dot system cursor (white ring, #c95a12 centre, centre hotspot) as an
@@ -277,13 +268,17 @@ fn make_dot_cursor() -> Option<Retained<NSCursor>> {
 
 /// Sets the red dot and confirms macOS is showing it. False leaves the normal arrow.
 fn set_red_dot() -> bool {
-    if !allow_background_cursor() {
-        return false;
-    }
-    let Some(cur) = make_dot_cursor() else { return false; };
-    let addr = Retained::as_ptr(&cur) as *const NSCursor as usize;
-    unsafe { set_cursor_ptr(addr as *mut NSCursor) };
-    std::mem::forget(cur); // kept alive for as long as it may be the system cursor
+    let set = on_main(|| {
+        if !allow_background_cursor() {
+            return None;
+        }
+        let cur = make_dot_cursor()?;
+        let addr = Retained::as_ptr(&cur) as *const NSCursor as usize;
+        unsafe { set_cursor_ptr(addr as *mut NSCursor) };
+        std::mem::forget(cur); // kept alive for as long as it may be the system cursor
+        Some(addr)
+    });
+    let Some(addr) = set.flatten() else { return false; };
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(20));
         if showing(addr) {
@@ -297,15 +292,20 @@ fn set_red_dot() -> bool {
 
 /// Puts the normal arrow back and confirms it, trying briefly.
 fn restore_arrow() -> bool {
-    let _ = allow_background_cursor();
-    let arrow = unsafe { arrow_ptr() };
-    if arrow.is_null() {
-        return false;
-    }
-    let addr = arrow as usize;
-    unsafe { set_cursor_ptr(arrow) };
+    let addr = on_main(|| {
+        let _ = allow_background_cursor();
+        let arrow = unsafe { arrow_ptr() };
+        if !arrow.is_null() {
+            unsafe { set_cursor_ptr(arrow) };
+        }
+        arrow as usize
+    })
+    .unwrap_or(0);
     let mut ok = false;
     for _ in 0..15 {
+        if addr == 0 {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(20));
         if showing(addr) {
             ok = true;
@@ -317,10 +317,6 @@ fn restore_arrow() -> bool {
 }
 
 // ---- passive mouse observation (no permissions, nothing blocked or delayed) ----
-fn button_held() -> bool {
-    NSEvent::pressedMouseButtons() & 1 != 0
-}
-
 fn install_mouse_monitor() {
     // Global monitors for mouse events need no permissions on macOS and never alter events.
     let mask = NSEventMask::LeftMouseDown
@@ -372,15 +368,9 @@ fn tick(clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64
         }
     }
     let (x, y) = pointer_pos();
-    let (ux, uy) = *UNION_ORIGIN.get_or_init(|| {
-        let (x0, y0, _, _) = union_of(displays());
-        (x0, y0)
-    });
-    let now = now_ms();
-    if now.saturating_sub(LOG_LAST.load(Relaxed)) >= 500 {
-        LOG_LAST.store(now, Relaxed);
-        log(&format!("align ptr=({x:.1},{y:.1}) origin=({ux:.1},{uy:.1}) fallback={} replacing={}", FALLBACK.load(Relaxed), REPLACING.load(Relaxed)));
-    }
+    let (ux, uy) = ORIGIN.lock().map(|o| *o).unwrap_or_default();
+    let held = NSEvent::pressedMouseButtons() & 1 != 0;
+    BUTTON_HELD.store(held, SeqCst);
     let mut state = vec![x, y, ux, uy, FALLBACK.load(Relaxed) as i32 as f64, 1.0];
     let paused = PAUSED.load(SeqCst);
     if let Ok(mut edges) = INPUT.lock() {
@@ -392,13 +382,13 @@ fn tick(clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64
             }
         }
     }
-    state.extend([99.0, if button_held() { 1.0 } else { 0.0 }, 0.0]);
+    state.extend([99.0, if held { 1.0 } else { 0.0 }, 0.0]);
     state
 }
 
 #[tauri::command]
 fn note(msg: String) {
-    log(&format!("note {msg}"));
+    let _ = msg; // bridge.js notes carry click positions, so the Mac log drops them
 }
 
 // Settings page and update check (same page and wording as Windows; no settings window on Mac yet).
@@ -542,8 +532,11 @@ fn quit(app: &AppHandle) {
     FALLBACK.store(true, SeqCst);
     set_active(false);
     log(&format!("quit: normal pointer restored={restored}"));
-    app.remove_tray_by_id(TRAY_ID);
-    app.exit(0);
+    let handle = app.clone();
+    on_main(move || {
+        handle.remove_tray_by_id(TRAY_ID);
+        handle.exit(0);
+    });
 }
 
 // ---- shared memory with the watcher ----
@@ -559,27 +552,34 @@ unsafe fn read_u64(off: usize) -> u64 {
     if p.is_null() { 0 } else { ptr::read_volatile(p.add(off) as *const u64) }
 }
 
-fn create_shared() -> bool {
+fn create_shared() -> Result<(), &'static str> {
     unsafe {
+        // single instance first, so a second copy cannot unlink the first one's shared memory.
+        // O_CLOEXEC keeps mc-watch from inheriting the lock.
+        let lock = CString::new(LOCK_PATH).unwrap();
+        let lfd = libc::open(lock.as_ptr(), libc::O_CREAT | libc::O_RDWR | libc::O_CLOEXEC, 0o600 as libc::c_uint);
+        if lfd < 0 {
+            return Err("Monkey Cursor could not start: its lock file could not be opened.");
+        }
+        if libc::flock(lfd, libc::LOCK_EX | libc::LOCK_NB) != 0 {
+            libc::close(lfd);
+            return Err("Monkey Cursor is already running. Look for Punch in the menu bar.");
+        }
+        const NO_SHM: &str = "Monkey Cursor could not start: shared memory failed.";
         let name = CString::new(SHM_NAME).unwrap();
-        let _ = shm_unlink(name.as_ptr());
-        let fd = shm_open(name.as_ptr(), O_CREAT | O_RDWR, 0o600);
-        if fd < 0 || ftruncate(fd, common::HB_SIZE as i64) != 0 {
-            return false;
+        let _ = libc::shm_unlink(name.as_ptr());
+        // shm_open is variadic on macOS; declaring it with a fixed mode breaks on Apple silicon
+        let fd = libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_RDWR, 0o600 as libc::c_uint);
+        if fd < 0 || libc::ftruncate(fd, common::HB_SIZE as libc::off_t) != 0 {
+            return Err(NO_SHM);
         }
-        let p = mmap(ptr::null_mut(), common::HB_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        close(fd);
-        if p as isize == -1 {
-            return false;
-        }
-        // single instance: an exclusive lock held for the life of the process
-        let lock_path = CString::new(format!("/tmp{}", LOCK_NAME)).unwrap();
-        let lfd = c_open(lock_path.as_ptr(), O_CREAT | O_RDWR, 0o600u32);
-        if lfd < 0 || flock(lfd, LOCK_EX | LOCK_NB) != 0 {
-            return false;
+        let p = libc::mmap(ptr::null_mut(), common::HB_SIZE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0);
+        libc::close(fd);
+        if p == libc::MAP_FAILED {
+            return Err(NO_SHM);
         }
         HB.store(p as *mut u8, SeqCst);
-        true
+        Ok(())
     }
 }
 
@@ -610,13 +610,15 @@ extern "C" {
 }
 
 extern "C" fn hotkey_handler(_call: *mut c_void, _event: *mut c_void, _user: *mut c_void) -> i32 {
-    log("hotkey pressed; quitting");
-    let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    log("quit shortcut pressed; quitting");
+    let g = REPLACE_LOCK.try_lock(); // main thread: never wait here
     FALLBACK.store(true, SeqCst);
     if REPLACING.swap(false, SeqCst) {
         restore_arrow();
     }
-    set_active(false);
+    if g.is_ok() {
+        set_active(false); // otherwise a change is under way and mc-watch puts the arrow back
+    }
     std::process::exit(0);
 }
 
@@ -643,14 +645,26 @@ fn install_hotkey() {
 }
 
 // ---- poll thread: heartbeat, red-dot limits and safety gates ----
-fn poll_loop(_app: AppHandle) {
+fn poll_loop(app: AppHandle) {
     let mut last_js_clock = u64::MAX;
     let mut want_dot = false;
     let mut deadline: u64 = 0;
     let mut try_since: Option<u64> = None;
     log("pointer mode: My normal pointer (default)");
+    let mut shown = None;
+    let mut checked = 0;
     loop {
         std::thread::sleep(Duration::from_millis(8));
+        if now_ms().saturating_sub(checked) >= 100 {
+            checked = now_ms();
+            let d = display_at(&displays(), pointer_pos());
+            if shown != Some(d) {
+                if let Some(win) = app.get_webview_window("main") {
+                    on_main(move || place(&win, d));
+                    shown = Some(d);
+                }
+            }
+        }
         let hb = HB.load(SeqCst);
         if hb.is_null() {
             continue;
@@ -697,7 +711,7 @@ fn poll_loop(_app: AppHandle) {
                 want_dot = false;
                 try_since = None;
                 log("watcher not running; red dot not tried, normal pointer stays visible");
-            } else if watcher_alive && fresh && !revoked && !button_held() {
+            } else if watcher_alive && fresh && !revoked && !BUTTON_HELD.load(SeqCst) {
                 try_since = None;
                 set_active(true); // before changing, so the watcher can always put the arrow back
                 if set_red_dot() {
@@ -739,7 +753,6 @@ fn spawn_watcher() {
 /// Self-test for the Mac runner: tries the red dot, checks macOS reports it, restores the
 /// arrow, checks that too, and prints one line per result. Exits 0 only if both confirm.
 fn self_test() -> ! {
-    let _ = START.set(Instant::now());
     // Give AppKit a normal application connection first, as the real app does.
     let _mtm = MainThreadMarker::new();
     if let Some(mtm) = _mtm {
@@ -765,15 +778,19 @@ pub fn run() {
     if std::env::args().any(|a| a == "--self-test") {
         self_test();
     }
-    let _ = START.set(Instant::now());
-    if !create_shared() {
-        log("another instance is already running, or shared memory failed");
+    std::panic::set_hook(Box::new(|info| {
+        let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        log(&format!("panic at {at}"));
+        if std::thread::current().name() == Some("main") {
+            fail("Monkey Cursor hit a problem and closed. See Library/Logs/MonkeyCursor.log.");
+        }
+    }));
+    log(concat!("starting ", env!("CARGO_PKG_VERSION")));
+    if let Err(reason) = create_shared() {
+        fail(reason);
         return;
     }
-    let ds = displays();
-    let (ux, uy, uw, uh) = union_of(ds);
-    UNION_ORIGIN.set((ux, uy)).ok();
-    let _ = MESSAGE.lock().map(|mut m| m.clear());
+    let first = display_at(&displays(), pointer_pos());
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -781,11 +798,12 @@ pub fn run() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            let _ = APP.set(handle.clone());
             let _ = handle.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Monkey Cursor")
-                .inner_size(uw, uh)
-                .position(ux, uy)
+                .inner_size(first.w, first.h)
+                .position(first.x, first.y)
                 .decorations(false)
                 .transparent(true)
                 .always_on_top(true)
@@ -814,8 +832,9 @@ pub fn run() {
                     );
                 }
             }
+            place(&win, first); // again, now that the level allows covering the menu bar
             win.show()?;
-            log(&format!("overlay shown on every display at ({ux},{uy}) size {uw}x{uh}; normal pointer default"));
+            log("overlay shown; normal pointer default");
             install_hotkey();
             install_mouse_monitor();
             let menu = tray_menu(app.handle(), false)?;
@@ -845,12 +864,22 @@ pub fn run() {
             std::thread::spawn(move || poll_loop(poll_app));
             Ok(())
         })
-        .build(tauri::generate_context!())
-        .expect("failed to build Monkey Cursor");
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(e) => {
+            log(&format!("build error: {e}"));
+            fail("Monkey Cursor could not start. See Library/Logs/MonkeyCursor.log.");
+            return;
+        }
+    };
 
     app.run(|_app, event| {
+        if matches!(event, RunEvent::Exit) {
+            log("closing");
+        }
         if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
-            let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _g = REPLACE_LOCK.try_lock(); // main thread: never wait here
             FALLBACK.store(true, SeqCst);
             if REPLACING.swap(false, SeqCst) {
                 restore_arrow();
@@ -875,14 +904,22 @@ mod tests {
     }
 
     #[test]
-    fn overlay_covers_every_display() {
+    fn overlay_follows_the_pointer_display() {
         let ds = [
             Display { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 },
             Display { x: 1440.0, y: -200.0, w: 1920.0, h: 1080.0 },
             Display { x: -1280.0, y: 100.0, w: 1280.0, h: 800.0 },
         ];
-        assert_eq!(union_of(&ds), (-1280.0, -200.0, 4640.0, 1100.0));
-        assert_eq!(union_of(&[]), (0.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(display_at(&ds, (2000.0, -100.0)), ds[1]);
+        assert_eq!(display_at(&ds, (-1.0, 500.0)), ds[2]);
+        assert_eq!(display_at(&ds[..1], (2000.0, 0.0)), ds[0]); // that display was removed
+        assert_eq!(display_at(&[], (0.0, 0.0)).w, 1920.0);
+    }
+
+    #[test]
+    fn shared_memory_is_created_once() {
+        assert_eq!(create_shared(), Ok(()));
+        assert!(create_shared().is_err(), "a second copy must be refused");
     }
 
     #[test]

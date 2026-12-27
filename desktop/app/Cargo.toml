@@ -1,6 +1,6 @@
 [package]
 name = "monkey-cursor"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 
 [[bin]]
@@ -11,7 +11,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "custom-protocol"] }
+tauri = { version = "2", features = ["tray-icon", "custom-protocol", "macos-private-api"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

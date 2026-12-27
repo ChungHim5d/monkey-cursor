@@ -38,8 +38,30 @@ jobs:
         run: shasum -a 256 desktop/dist/*.dmg | tee desktop/dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.0
+          name: mac-test-1.2.1
           path: |
-            desktop/dist/Monkey-Cursor-1.2.0-universal.dmg
+            desktop/dist/Monkey-Cursor-1.2.1-universal.dmg
             desktop/dist/selftest.txt
             desktop/dist/SHA256SUMS.txt
+
+  open-app:
+    needs: mac
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]   # Apple silicon, Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-test-1.2.1
+          path: dl
+      - name: Open the app from the DMG
+        run: sh tests/mac_app_test.sh dl/Monkey-Cursor-1.2.1-universal.dmg out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: open-app-${{ matrix.runner }}
+          path: out

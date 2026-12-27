@@ -1,14 +1,15 @@
-# Monkey Cursor on Mac: tester guide (1.2.0 test build)
+# Monkey Cursor on Mac: tester guide (1.2.1 test build)
 
 This is an unsigned test build. It is not signed or notarised by Apple, so macOS will warn
 the first time. Aim: check Punch on your Mac and make sure your normal arrow always comes back.
 
 ## Open the app (unsigned)
 
-1. Download `Monkey-Cursor-1.2.0-universal.dmg` from the GitHub Actions run (Artifacts).
+1. Download `Monkey-Cursor-1.2.1-universal.dmg` from the GitHub Actions run (Artifacts).
    Open it and drag **Monkey Cursor** to Applications.
-2. In Applications, **right-click Monkey Cursor → Open**, then click **Open** in the warning.
-   (If macOS still blocks it: System Settings → Privacy & Security → **Open Anyway**.)
+2. In Applications, double-click **Monkey Cursor**. macOS blocks it; click **Done**.
+   Then open **System Settings → Privacy & Security**, scroll down to the message about
+   Monkey Cursor, click **Open Anyway**, and confirm (your password may be asked).
    Command line alternative: `xattr -dr com.apple.quarantine "/Applications/Monkey Cursor.app"`
 3. A small Punch face appears in the menu bar. There is no Dock icon and no window to close.
 4. **Quit** at any time from the Punch menu. Shortcut: **Control + Option + Shift + M**.
@@ -25,7 +26,7 @@ the first time. Aim: check Punch on your Mac and make sure your normal arrow alw
    centre) and Punch follows it. **After 60 seconds the normal arrow must come back by
    itself** and Punch stays beside it. Repeat once; also try moving the mouse fast.
 5. **Menu bar:** the menu shows **Try red dot**, **Pause** / **Resume**, **Quit** and the
-   version (**Monkey Cursor 1.2.0**). Pause hides Punch and shows the normal arrow; Resume
+   version (**Monkey Cursor 1.2.1**). Pause hides Punch and shows the normal arrow; Resume
    brings him back. Try red dot works again after Resume.
 6. **No permissions:** open System Settings → Privacy & Security (Accessibility, Input
    Monitoring, Screen Recording). Monkey Cursor should not be listed or need any of them.
@@ -50,9 +51,8 @@ stays beside the normal arrow and the menu is unchanged.
 ## What to send back
 
 - Which checks passed or failed, macOS version, Mac model (Apple silicon or Intel).
-- Log (if you can): start from Terminal with the app closed:
-  `MC_LOG=~/mc.log "/Applications/Monkey Cursor.app/Contents/MacOS/monkey-cursor"`
-  then send `~/mc.log`.
+- Log: `~/Library/Logs/MonkeyCursor.log` (Finder → Go → Go to Folder). It holds start, stop
+  and error messages only: no mouse positions or personal details.
 
 Not finished / not verified yet on a real Mac: scrolling, volume, loading, drag poses,
 settings window, start at login, auto-update install. The GitHub Mac runner only proves the

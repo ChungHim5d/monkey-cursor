@@ -1,11 +1,9 @@
 // macOS watchdog: restores the normal arrow after Punch quits, crashes, freezes or is force
 // quit. Started by Punch as `mc-watch --watch <punch-pid>`. It only ever puts the standard
 // arrow back (NSCursor.arrowCursor); it never hides or replaces the pointer itself.
-use std::ffi::c_char;
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use core_foundation::base::TCFType;
 use core_foundation::boolean::CFBoolean;
@@ -14,38 +12,12 @@ use objc2_app_kit::NSCursor;
 
 #[path = "../../common.rs"]
 mod common;
-
-const SHM_NAME: &str = "/monkey-cursor-hb-v1"; // must match app/src/mac.rs
-const O_RDWR: i32 = 2;
-const PROT_READ: i32 = 1;
-const PROT_WRITE: i32 = 2;
-const MAP_SHARED: i32 = 1;
-const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
-const RTLD_LAZY: i32 = 1;
-
-extern "C" {
-    fn shm_open(name: *const c_char, oflag: i32, mode: u32) -> i32;
-    fn mmap(addr: *mut c_void, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut c_void;
-    fn ftruncate(fd: i32, len: i64) -> i32;
-    fn close(fd: i32) -> i32;
-    fn kill(pid: i32, sig: i32) -> i32;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-    fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
-}
-
-static START: OnceLock<Instant> = OnceLock::new();
-
-fn now_ms() -> u64 {
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
-}
+#[path = "../../mac_common.rs"]
+mod mac_common;
+use mac_common::{now_ms, SHM_NAME};
 
 fn log_line(msg: &str) {
-    if let Ok(path) = std::env::var("MC_LOG") {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "[watcher] {msg}");
-        }
-    }
+    mac_common::log_line("watcher", msg);
 }
 
 type DefaultConnFn = unsafe extern "C" fn() -> u32;
@@ -53,16 +25,16 @@ type SetPropFn = unsafe extern "C" fn(u32, u32, *const c_void, *const c_void) ->
 
 fn allow_background_cursor() -> bool {
     unsafe {
-        let mut a = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
-        let mut b = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        let mut a = libc::dlsym(libc::RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
+        let mut b = libc::dlsym(libc::RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
         if a.is_null() || b.is_null() {
-            let h = dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), RTLD_LAZY);
+            let h = libc::dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), libc::RTLD_LAZY);
             if !h.is_null() {
                 if a.is_null() {
-                    a = dlsym(h, c"_CGSDefaultConnection".as_ptr());
+                    a = libc::dlsym(h, c"_CGSDefaultConnection".as_ptr());
                 }
                 if b.is_null() {
-                    b = dlsym(h, c"CGSSetConnectionProperty".as_ptr());
+                    b = libc::dlsym(h, c"CGSSetConnectionProperty".as_ptr());
                 }
             }
         }
@@ -111,7 +83,6 @@ fn restore() -> bool {
 }
 
 pub fn run() {
-    let _ = START.set(Instant::now());
     let args: Vec<String> = std::env::args().collect();
     let pid: i32 = args
         .iter()
@@ -125,15 +96,14 @@ pub fn run() {
     }
     unsafe {
         let name = std::ffi::CString::new(SHM_NAME).unwrap();
-        let fd = shm_open(name.as_ptr(), O_RDWR, 0);
+        let fd = libc::shm_open(name.as_ptr(), libc::O_RDWR);
         if fd < 0 {
             log_line("shared memory not found");
             return;
         }
-        let _ = ftruncate(fd, common::HB_SIZE as i64);
-        let p = mmap(ptr::null_mut(), common::HB_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        close(fd);
-        if p as isize == -1 {
+        let p = libc::mmap(ptr::null_mut(), common::HB_SIZE, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0);
+        libc::close(fd);
+        if p == libc::MAP_FAILED {
             log_line("cannot map heartbeat");
             return;
         }
@@ -150,7 +120,7 @@ pub fn run() {
                 write_u64(common::OFF_WATCH_PID, std::process::id() as u64);
             }
             let active = read_u32(common::OFF_ACTIVE) != 0;
-            let dead = kill(pid, 0) != 0;
+            let dead = libc::kill(pid, 0) != 0;
             if dead {
                 if active {
                     let mut n = 0;
