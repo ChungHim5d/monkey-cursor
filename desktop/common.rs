@@ -14,6 +14,7 @@ pub const OFF_WATCH_TICK: usize = 16; // u64: watcher's own liveness stamp
 pub const OFF_WATCH_PID: usize = 24; // u64: real watcher process id
 pub const OFF_JS_CLOCK: usize = 32; // f64 bits: animation clock reported by bridge.js
 pub const OFF_JS_STAMP: usize = 40; // u64: when bridge.js last ran
+pub const OFF_REVOKE: usize = 48; // u32 on macOS: watcher restored the pointer after a stall or crash
 
 pub const STALL_MS: u64 = 1500; // no drawn frame for this long counts as frozen
 pub const WATCH_POLL_MS: u32 = 50;

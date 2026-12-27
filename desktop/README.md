@@ -275,3 +275,24 @@ dialog: **Download** opens the release page, **Later** closes it.
 `%LOCALAPPDATA%\Programs\Monkey Cursor`. Settings → **Start with the computer** (off by default) adds
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
+
+## Mac test build (1.2.0, steps 1-2 only)
+
+All Mac code is in `app/src/mac.rs` and `watcher/src/mac.rs`; shared files carry no Mac
+code. Default pointer is **My normal pointer** (arrow stays, Punch beside it). Menu bar:
+**Try red dot**, **Pause/Resume**, **Quit** (Control+Option+Shift+M) and
+**Monkey Cursor 1.2.0**. **Try red dot** asks the system cursor to become the red dot
+through a private CoreGraphics call looked up at run time; it is kept only if macOS
+confirms the current system cursor is the dot, and is restored to the arrow automatically
+after 60 seconds, on Quit, on the shortcut, on crash, freeze or force quit (the separate
+`mc-watch` process restores it using public `NSCursor.arrowCursor`). It never hides the
+arrow and draws a separate dot. If anything is unavailable, the normal pointer stays.
+
+Build and package (needs a Mac with Rust; one universal Apple silicon + Intel DMG, ad-hoc
+local signing only, no Apple signing or notarisation):
+
+    sh desktop/mac-release.sh
+
+Writes `desktop/dist/Monkey-Cursor-1.2.0-universal.dmg`. The `mac-test` branch builds it
+on GitHub's Mac runner (`.github/workflows/mac-test.yml`, no release). Tester steps:
+`desktop/MAC-TESTER-GUIDE.md`. Not verified on a real Mac yet.

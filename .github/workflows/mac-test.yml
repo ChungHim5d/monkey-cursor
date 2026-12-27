@@ -1,0 +1,42 @@
+name: mac-test
+
+# Builds the universal Mac test app and DMG on GitHub's Mac runner and runs the cursor
+# self-test. No release, no tags, no Apple signing. Only the mac-test branch.
+on:
+  push:
+    branches: [mac-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Unit tests (Mac)
+        working-directory: desktop
+        run: cargo test --locked --target aarch64-apple-darwin -p monkey-cursor
+      - name: Build universal app and DMG
+        working-directory: desktop
+        run: sh mac-release.sh
+      - name: Cursor self-test (Try red dot, then restore arrow)
+        id: selftest
+        continue-on-error: true
+        run: |
+          set +e
+          "desktop/dist/Monkey Cursor.app/Contents/MacOS/monkey-cursor" --self-test | tee desktop/dist/selftest.txt
+          echo "SELFTEST_EXIT=$?" | tee -a desktop/dist/selftest.txt
+      - name: Checksums
+        run: shasum -a 256 desktop/dist/*.dmg | tee desktop/dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-test-1.2.0
+          path: |
+            desktop/dist/Monkey-Cursor-1.2.0-universal.dmg
+            desktop/dist/selftest.txt
+            desktop/dist/SHA256SUMS.txt
