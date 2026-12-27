@@ -95,13 +95,11 @@ if [ -n "${LINK:-}" ]; then
     say "INFO over text, $1: $("$P" shapes $TEXT 6)"
   }
   cleanup; sleep 2; over_text "Punch not running"
-  start normal; over_text "normal pointer, delivered app"
-  start dot "$HOOKS" cursor-areas; over_text "red dot, old cursor areas, Punch shown"
-  start dot "$HOOKS" cursor-areas hide-punch; over_text "red dot, old cursor areas, Punch window hidden"
-  start dot "$HOOKS" no-window; over_text "red dot, cursor hidden but no pointer window"
-  start dot "$HOOKS" no-hide; over_text "red dot, pointer window but cursor not hidden"
-  start dot "$HOOKS" no-hide no-window; over_text "red dot, background cursor setting only"
-  start dot; over_text "red dot, delivered app, Punch shown"
+  # straight from starting Punch: the case 1.2.11 got wrong, scored this time
+  for n in 1 2 3; do
+    start dot; over_text "red dot just started, go $n"
+    if tail -1 "$RESULT" | grep -q "ibeam=100%"; then say "PASS I-beam straight after start, go $n"; else say "FAIL I-beam straight after start, go $n"; fi
+  done
   for kind in link:"$LINK" text:"$TEXT" edge:"$EDGE"; do
     "$P" moveto ${kind#*:}; sleep 0.5; want="$("$P" shapes ${kind#*:} 3)"
     screencapture -x "$OUT/full.png"; "$P" crop "$OUT/full.png" "$OUT/cursor-${kind%%:*}-punch.png"
@@ -139,6 +137,13 @@ fi
 dot_on "watcher killed" && { pkill -9 -f 'MacOS/monkey-cursor --watch'; sleep 3; back "watcher killed"; }
 for key in option command; do
   dot_on "shortcut $key" && { p="$(pid)"; "$P" hotkey $key; sleep 3; gone "$p" "shortcut $key"; back "shortcut $key"; }
+done
+# a cursor that will not stay hidden: normal pointer at once, the dot again 5 s later, off after three
+start dot "$HOOKS"
+for n in 1 2 3; do
+  touch /tmp/mc-test-stuck; sleep 1; back "cursor will not stay hidden, go $n"; rm -f /tmp/mc-test-stuck; sleep 7
+  want="visible=0 dot=1"; [ $n = 3 ] && want="visible=1 dot=0"
+  if [ "$(state)" = "$want" ]; then say "PASS after go $n: $want"; else say "FAIL after go $n: $(state), wanted $want"; fi
 done
 start dot "$HOOKS" hide-fails
 if grep -q "red dot off until restart: the normal pointer could not be hidden" "$LOG"; then back "simulated hide failure"

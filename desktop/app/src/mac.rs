@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.11 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.12 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -721,11 +721,9 @@ pub fn run() {
                     w.setBackgroundColor(Some(&NSColor::clearColor()));
                     w.setHasShadow(false);
                     w.setIgnoresMouseEvents(true);
-                    if !pointer::hook("cursor-areas") {
-                        w.disableCursorRects();
-                        if let Some(view) = w.contentView() {
-                            deafen(&view);
-                        }
+                    w.disableCursorRects();
+                    if let Some(view) = w.contentView() {
+                        deafen(&view);
                     }
                     w.setLevel(NSScreenSaverWindowLevel);
                     w.setCollectionBehavior(
@@ -736,9 +734,7 @@ pub fn run() {
                     );
                 }
             }
-            if !pointer::hook("hide-punch") {
-                win.show()?;
-            }
+            win.show()?;
             log("overlay shown beside the normal pointer");
             install_hotkeys();
             install_mouse_monitor();
