@@ -1,9 +1,11 @@
-# Monkey Cursor: Windows app (Step D part 1)
+# Monkey Cursor: Windows app (Step D parts 1-3A)
 
 Windows build of the desktop app. The overlay embeds the repo's `index.html`
 and draws Punch in a transparent, always-on-top, click-through window covering the
-monitor under the mouse. Part 1 adds the tray icon and menu (Pause/Resume, Settings…,
-Quit). Step C pointer replacement, the watcher and the shortcut are unchanged.
+monitor under the mouse. Parts 1-2 add the tray icon and menu (Pause/Resume,
+Settings…, Quit), volume, scrolling, loading and left-button drag reactions. Part 3A
+adds the settings window (My pointer, Size, Walks, Volume reactions). Step C pointer
+replacement, the watcher and the shortcut are unchanged.
 
 ## Code layout
 
@@ -22,20 +24,23 @@ Rebuild after `index.html` changes (it is embedded at compile time).
 
 ## Run
 
-Double-click `monkey-cursor-test.exe` (or run it from a terminal).
+Double-click `monkey-cursor-test.exe` (or run it from a terminal). A normal double-click
+now starts in **Red dot** mode (the saved default), with all the same safety checks as
+`--replace`: the normal arrow is replaced (in memory, never saved) only after the separate
+watcher has started, Ctrl+Alt+Shift+M has registered and passive Windows Raw Input mouse
+observation is working. The watcher restores the pointer on Quit, the shortcut, crash,
+freeze or a process-tree kill. If any safety check fails, Punch stays beside the visible
+normal pointer. **Ctrl+Alt+Shift+M** quits; `taskkill /IM monkey-cursor-test.exe` (no `/F`)
+also quits normally.
 
-**Default (safe):** the normal pointer stays visible and Punch follows just beside it
-(right and down by about 36 x 10 screen pixels) so the arrow is never lost. Clicks pass
-through to the app underneath. **Ctrl+Alt+Shift+M** quits; `taskkill /IM monkey-cursor-test.exe`
-(no `/F`) also quits normally.
-
-**Pointer replacement (opt-in):** `monkey-cursor-test.exe --replace`.
-Only then is the normal arrow replaced (in memory, never saved), and only after
-the separate watcher has started, Ctrl+Alt+Shift+M has registered and passive Windows Raw
-Input mouse observation is working; if any of them fails Punch stays beside the visible
-arrow. Button presses are read only through Raw Input (WM_INPUT, input-sink), never
+`--replace` still forces Red dot for tests and `--fallback` forces the safe
+beside-pointer mode (normal pointer always visible, Punch 36 x 10 screen pixels to its
+right and below) regardless of the saved setting. Clicks pass through to the app
+underneath in both modes. Button presses are read only through Raw Input (WM_INPUT, input-sink), never
 through a hook or sampling, so a frozen Punch does not slow down or block real clicks.
-While replacing, the pointer itself is the red-dot system cursor (white ring, #c95a12
+Only Windows' arrow and its two busy pointers are replaced; the text I-beam, link hand, resize,
+move, precision cross and "not allowed" pointers stay Windows' own.
+While replacing, the arrow is the red-dot system cursor (white ring, #c95a12
 centre) drawn by Windows at the real mouse position: its centre is the exact click point
 for left, right, middle, double-click and drag, moving or still, on every monitor/scale.
 It cannot lag, stays visible while Punch sleeps, and is drawn above topmost windows.
@@ -45,7 +50,10 @@ and keeps chasing the current pointer. Chase rate is 30 during a tap or while a
 button is held, and 11 otherwise. He holds the contact pose until release. A new
 click immediately restarts the tap.
 
-`--fallback` is accepted too and means the safe default.
+Saving settings: `%APPDATA%\MonkeyCursor\settings.txt`, one `key=value` per line.
+Tests override the path with the `MC_SETTINGS` environment variable so the owner's real
+saved settings are never read or changed. A missing or damaged file falls back to the
+defaults (Red dot, Medium, all three walks on, Volume reactions on) and never crashes.
 
 ## Tray icon and menu (part 1)
 
@@ -66,8 +74,10 @@ shut and the first item reads **Resume**.
   registered, Raw Input working, not revoked by the watcher after a freeze, and the
   animation drawing fresh frames). If the watcher revoked earlier, Punch stays beside
   the normal pointer instead.
-- **Settings…:** a placeholder for now; it says Settings come in a later step. Nothing
-  is saved or changed. The real Settings window is step D part 3.
+- **Settings…:** opens the approved Settings window (see below). Only one settings
+  window can be open; choosing Settings… again brings the same window forward. Closing it
+  does not quit Punch. The Quit shortcut hint is hidden from the menu while another
+  program owns Ctrl+Alt+Shift+M.
 - **Quit:** restores your normal pointer, removes the tray icon, closes Monkey Cursor
   and lets the watcher exit. If Windows refuses the restore, the watcher keeps trying
   after exit, as with a crash.
@@ -81,14 +91,68 @@ shut and the first item reads **Resume**.
    icon turns grey with shut eyes. Click it again: the menu now starts with Resume.
 3. Click **Resume**: the red-dot pointer and Punch return. Click a button in another
    app: the click lands.
-4. Click the icon and choose **Settings…**: a small message says Settings aren't ready
-   yet. Click OK; Punch keeps working.
+4. Click the icon and choose **Settings…**: the Settings window opens (see the checks
+   below); Punch keeps working.
 5. Click the icon and choose **Quit**: the normal pointer is back, Punch and the tray
    icon are gone.
 6. Repeat with no `--replace` (safe default): Pause hides Punch and keeps the normal
    arrow; Resume brings him back beside the arrow.
 7. Pause, then press Ctrl+Alt+Shift+M: the app still quits. Crash, freeze in Resource
    Monitor and sign-out still restore the pointer exactly as in Step C.
+
+## Settings window (part 3, part A)
+
+On a short screen the window shrinks to the work area and the settings scroll under the title bar.
+The window is a second Tauri window, built from the approved `docs/app-design.html`
+design in light and dark (it follows Windows; `MC_THEME=light|dark` forces a look for
+screenshots). Top to bottom it has **My pointer** (Red dot default, or My normal pointer),
+**Size** (Small 70%, Medium default, Large 140%), **Walks** (Hug, Drag, Carry; all on by
+default; if all are off he hugs) and **Volume reactions** (on by default). "Start with
+the computer" (installer step) and the "Use my normal pointer when…" switches (part B)
+are left out.
+
+- Every change applies at once and is saved immediately; there is no Save button.
+- **My pointer → My normal pointer** restores the normal pointer at once; Punch stays
+  beside it with no red dot. **Red dot** hides the pointer again only after the same
+  safety checks as startup pass. If the watcher revoked after a freeze, Punch stays beside
+  the normal pointer and the window says "Restart Monkey Cursor to use the red dot again."
+- Size scales Punch around his click point, so clicks stay exact at 70%, 100% and 140%.
+- Punch and clicks work normally over the settings window: the overlay stays click-through,
+  Punch follows and taps, and real clicks reach the controls underneath.
+- Missing or damaged settings files use defaults and never crash.
+
+### Part 3A owner checks by hand
+
+1. Double-click `monkey-cursor-test.exe` straight from Explorer (no shortcut flags): the
+   red dot pointer replaces the arrow and Punch follows it; the tray icon is there.
+2. Tray → **Settings…**: the Settings window appears in your Windows light or dark look.
+   Click **Settings…** again: no second window appears.
+3. Pick **My normal pointer**: your normal arrow is back immediately and Punch follows
+   beside it. Pick **Red dot**: the red dot returns immediately.
+4. Pick **Small**, **Medium**, **Large**: Punch grows/shrinks at once and clicks still land
+   exactly where the dot is.
+5. Turn **Drag** and **Carry** off and walk slowly: he hugs the toy. Turn all three off:
+   he still hugs. Turn **Volume reactions** off, press a volume key: no call-out; turn it
+   on: calls return.
+6. Close the Settings window with its ✕: Punch keeps running. Reopen Settings: your
+   choices are still selected. Quit from the tray: the normal pointer is back.
+7. Start another app that uses Ctrl+Alt+Shift+M, then open the tray menu: the Quit entry
+   shows no shortcut hint, and Punch stays beside the normal pointer because the shortcut
+   check fails.
+
+### Try this round (about 3 minutes)
+
+1. Double-click `monkey-cursor-test.exe`. Hover a text box, a web link and a window edge: you
+   see Windows' I-beam, hand and resize arrows. On plain space you see the red dot.
+2. Settings → **Large**. Walk, shake, scroll and drag left and right: nothing is cut off.
+3. Resource Monitor → CPU → right-click `monkey-cursor-test.exe` → **Suspend Process**, wait
+   2 s (normal arrow returns), then **Resume Process**. Open Settings: it says
+   "Restart Monkey Cursor to use the red dot again." Quit and start it again: the dot is back.
+
+Automated settings evidence (own temporary settings files, real clicks, on-screen checks,
+screenshots `reports/settings-app-light.png` and `reports/settings-app-dark.png`):
+
+    python tests/settings_test.py all
 
 ## Owner checks still to do by hand
 
@@ -302,6 +366,6 @@ Writes `reports/loading-evidence.log`.
 
 ## What this build does not do yet
 
-No real file-drag inputs (the rest of part 2), no real Settings window
-(part 3), no welcome screen (part 4), no installer or start-with-computer (part 5), no
-update check (part 6) and no Mac support. The mouse wheel is not forwarded to the page.
+No "Use my normal pointer when…" switches (part 3 part B), no welcome screen (part 4),
+no installer or start-with-computer (part 5), no update check (part 6) and no Mac
+support. The mouse wheel is not forwarded to the page.

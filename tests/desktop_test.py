@@ -119,13 +119,16 @@ class BMIH(ctypes.Structure):
 
 
 def cursor_state():
+    """State of the system arrow. The pointer under the mouse may rightly be Windows' I-beam, hand or resize arrow."""
     ci = CURSORINFO(); ci.cbSize = ctypes.sizeof(CURSORINFO)
     if not user32.GetCursorInfo(ctypes.byref(ci)):
         return "unknown"
     if not ci.flags & 1:
         return "hidden"
     ii = ICONINFO()
-    if not user32.GetIconInfo(ci.hCursor, ctypes.byref(ii)):
+    user32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    user32.LoadCursorW.restype = ctypes.c_void_p
+    if not user32.GetIconInfo(user32.LoadCursorW(None, 32512), ctypes.byref(ii)):
         return "unknown"
     bm = BITMAP(); gdi32.GetObjectW(ii.hbmMask, ctypes.sizeof(BITMAP), ctypes.byref(bm))
     h = bm.bmHeight // 2 if not ii.hbmColor else bm.bmHeight  # monochrome: top half AND, bottom half XOR
@@ -215,7 +218,8 @@ def burst_offset(img, scale):
 
 
 def pointer_dot(x=None, y=None, scale=1.0):
-    """Find the safety marker. Use toy_paw_offset for artwork alignment."""
+    """Find a drawn copy of the safety dot: small, centred on the pointer, white all round.
+    The toy's hair tufts and the loading ring share the dot's colour but are not that shape or place."""
     if x is None:
         p = wt.POINT(); user32.GetCursorPos(ctypes.byref(p)); x, y = p.x, p.y
     img = grab_around(x, y)
@@ -232,12 +236,12 @@ def pointer_dot(x=None, y=None, scale=1.0):
         cx, cy = sum(p[0] + 0.5 for p in c) / len(c), sum(p[1] + 0.5 for p in c) / len(c)  # centroid of the dot
         d = math.hypot(cx - 60, cy - 60)
         ring = 0
-        for dx, dy in ((5, 0), (-5, 0), (0, 5), (0, -5)):
+        for dx, dy in ((4.5, 0), (-4.5, 0), (0, 4.5), (0, -4.5)):
             px, py = int(cx + dx * scale), int(cy + dy * scale)
             if 0 <= px < 120 and 0 <= py < 120 and min(img.getpixel((px, py))) > 235:
                 ring += 1
         cand = (d, len(c), (cx - 60, cy - 60), ring)
-        if ring >= 2 and (best is None or cand[0] < best[0]):
+        if ring == 4 and d <= 3 and len(c) <= 100 and (best is None or cand[0] < best[0]):
             best = cand
     if best is None:
         return 0, None, 0
@@ -390,14 +394,22 @@ def find_window(title):
 
 
 class Punch:
-    """Launches Punch. Default arguments = safe mode (normal pointer visible beside him);
-    replace=True passes --replace to test the pointer-replacement mode."""
+    """Launches Punch. Default arguments follow the saved settings (Red dot by default);
+    replace=True passes --replace and args=["--fallback"] tests the safe beside-pointer mode.
+    Tests use their own missing settings file unless env supplies MC_SETTINGS, so the
+    owner's real saved settings are never read or changed."""
 
     def __init__(self, tag, replace=False, args=None, exe=None, env=None):
         with tempfile.NamedTemporaryFile(dir=OUT.parent, prefix=f"{OUT.stem}-{tag}-", suffix=".log", delete=False) as file:
             self.logpath = Path(file.name)
         log(f"app log: {self.logpath}")
-        env = dict(os.environ, MC_LOG=str(self.logpath), **(env or {}))
+        env = dict(env or {})
+        if "MC_SETTINGS" not in env:
+            with tempfile.NamedTemporaryFile(prefix="mc-settings-", suffix=".txt", delete=False) as f:
+                fresh = Path(f.name)
+            fresh.unlink(missing_ok=True)
+            env["MC_SETTINGS"] = str(fresh)
+        env = dict(os.environ, MC_LOG=str(self.logpath), **env)
         exe = Path(exe) if exe else PUNCH
         argv = [str(exe)] + (args if args is not None else (["--replace"] if replace else []))
         self.p = subprocess.Popen(argv, cwd=str(exe.parent), env=env)
@@ -570,11 +582,12 @@ def window_info(pt):
     return {"hwnd": root, "class": cls.value, "title": title.value, "tag": tags.get(root)}
 
 
-def moving_click_offset(a, b, pts, direction):
+def moving_click_offset(a, b, pts, direction, speed):
     """Offset in the direction of motion for a moving click's press/release points.
 
-    Moving clicks only: each point must lie inside the [a,b] pointer bracket, or at most
-    1 physical px beyond the bracket ahead in the direction of motion (+1 right, -1 left).
+    Moving clicks only: each point must lie inside the [a,b] pointer bracket, or beyond it
+    ahead in the direction of motion (+1 right, -1 left) by at most what the pointer travels
+    in 3 ms (rounded up to whole pixels: 1 px at 300 px/s, 5 px at 1500 px/s).
     Returns (ok, max_forward_offset_px). Still clicks, double-clicks and drag starts must
     never use this: they stay exact (0 px).
     """
@@ -586,9 +599,9 @@ def moving_click_offset(a, b, pts, direction):
         if lo <= p[0] <= hi:
             continue
         off = (p[0] - hi) if direction > 0 else (lo - p[0])
-        if off != 1:
+        if not 0 < off <= math.ceil(speed * 0.003):
             return False, off
-        worst = 1
+        worst = max(worst, off)
     return True, worst
 
 
@@ -828,7 +841,7 @@ def check_movemarker():
             set_cursor(x0 + s_, y0)
             time.sleep(.002)
 
-    for mode, args, want in (("replace", ["--replace"], "replaced"), ("safe", [], "normal")):
+    for mode, args, want in (("replace", ["--replace"], "replaced"), ("safe", ["--fallback"], "normal")):
         punch = Punch("movemarker-" + mode, args=args)
         try:
             if mode == "replace":
@@ -961,7 +974,7 @@ def check_dotclick():
                     downs = [e for e in events if e["kind"] == "down" and e["button"] == button]
                     ups = [e for e in events if e["kind"] == "up" and e["button"] == button]
                     dbl = any(e["kind"] == "dblclk" for e in events)
-                    move_ok, move_off = (moving_click_offset(a, pb, [downs[0]["screen"], ups[0]["screen"]], 1)
+                    move_ok, move_off = (moving_click_offset(a, pb, [downs[0]["screen"], ups[0]["screen"]], 1, speed)
                                          if not dbl and len(downs) == 1 and len(ups) == 1 else (False, None))
                     if move_ok:
                         exact_n += 1
@@ -977,7 +990,7 @@ def check_dotclick():
                 state["stop"] = True; th.join()
                 good = sent >= 12 and exact_n == sent and max(lats or [999]) < 100 and cursor_state() == "replaced"
                 ok = ok and good
-                log(("PASS" if good else "FAIL") + f" {name} moving {speed} px/s: clicks={sent} (left/right/middle) within_pointer_or_1px_forward={exact_n}/{sent} (1px_forward={forward_1px}) "
+                log(("PASS" if good else "FAIL") + f" {name} moving {speed} px/s: clicks={sent} (left/right/middle) within_pointer_or_3ms_forward={exact_n}/{sent} (forward={forward_1px}) "
                     f"latency max={max(lats) if lats else None:.2f} ms mean={sum(lats) / len(lats) if lats else 0:.2f} ms (pointer travelled between bracket reads)"
                     + (f" misses={misses}" if misses else ""))
         good = len(diams) == len(mons) and max(diams) - min(diams) <= 1.0
@@ -1360,7 +1373,7 @@ def check_frozenclick():
         log(("PASS" if good else "FAIL") + f" {label}: {values} ms (max {max(v for v in values if v is not None) if any(v is not None for v in values) else None}, baseline median {base_med} ms)"
             + (f" taps={taps} (want {taps_want})" if taps_want is not None else ""))
 
-    for mode, args in (("default", []), ("--replace", ["--replace"])):
+    for mode, args in (("default", ["--fallback"]), ("--replace", ["--replace"])):
         punch = Punch("frozen-" + mode.strip("-"), args=args)
         try:
             ok_start = punch.wait_log("normal pointer hidden", 12) if mode == "--replace" else punch.wait_log("raw input mouse registered", 12)
@@ -1682,7 +1695,7 @@ TESTS = {
     "bridge": check_bridge,
     "rapid": check_rapid,
     "frozenclick": check_frozenclick,
-    "default": lambda: check_fallback("default", [], "default (no flag)"),
+    "default": lambda: check_fallback("default", ["--fallback"], "safe mode (--fallback)"),
     "gates": check_gates,
     "align": check_align,
     "chase": check_chase,

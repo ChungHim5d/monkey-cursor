@@ -297,9 +297,9 @@ def check_pause_resume():
 
 
 def check_safe_mode():
-    log("== safe_mode (no --replace): tray menu works, Pause hides Punch with normal pointer kept, Resume brings him back beside it ==")
+    log("== safe_mode (--fallback): tray menu works, Pause hides Punch with normal pointer kept, Resume brings him back beside it ==")
     dt.park()
-    p = dt.Punch("tray-safe", args=[])
+    p = dt.Punch("tray-safe", args=["--fallback"])
     ok = True
     try:
         tray = None
@@ -336,10 +336,11 @@ def check_safe_mode():
 
 
 def check_settings():
-    log("== settings: Settings… opens an honest placeholder without disturbing Punch or the pointer ==")
+    log("== settings: Settings… opens the real settings window (one window), closing it keeps Punch running ==")
     dt.park()
     p = dt.Punch("tray-settings", replace=True)
     ok = True
+    settings_title = "Monkey Cursor settings"
     try:
         if not dt.start_replace(p):
             return False
@@ -349,30 +350,44 @@ def check_settings():
         ok = ok and good
         log(("PASS" if good else "FAIL") + f" running menu labels={labels} clicked=Settings… ok={clicked}")
         dlg = None
-        end = time.perf_counter() + 3.0
+        end = time.perf_counter() + 4.0
         while time.perf_counter() < end:
-            dlg = user32.FindWindowW("#32770", "Monkey Cursor")
-            if dlg and user32.IsWindowVisible(dlg):
+            h = dt.find_window(settings_title)
+            if h and user32.IsWindowVisible(h):
+                dlg = h
                 break
-            dlg = None
             time.sleep(0.05)
-        texts = child_texts(dlg) if dlg else []
-        joined = " | ".join(t for cls, t in texts if cls in ("Static", "Edit"))
-        honest = ("Settings aren't ready yet" in joined and "later step" in joined)
-        time.sleep(0.2)
-        undisturbed = dt.cursor_state() == "replaced" and overlay_visible() and p.alive() and any("settings: placeholder" in x for x in p.lines())
-        good = dlg is not None and honest and undisturbed
+        time.sleep(0.4)
+        real = dlg is not None and not user32.FindWindowW("#32770", "Monkey Cursor")
+        undisturbed = dt.cursor_state() == "replaced" and overlay_visible() and p.alive() and any("settings: window opened" in x for x in p.lines())
+        good = real and undisturbed
         ok = ok and good
-        log(("PASS" if good else "FAIL") + f" placeholder dialog={bool(dlg)} text={joined!r} honest={honest} pointer_still_replaced={dt.cursor_state() == 'replaced'} overlay_visible={overlay_visible()} alive={p.alive()}")
-        if dlg:
-            user32.PostMessageW(dlg, WM_CLOSE, 0, 0)
-            end = time.perf_counter() + 2.0
-            while time.perf_counter() < end and user32.FindWindowW("#32770", "Monkey Cursor"):
-                time.sleep(0.05)
-            gone = not user32.FindWindowW("#32770", "Monkey Cursor")
-            good = gone and p.alive() and dt.cursor_state() == "replaced"
-            ok = ok and good
-            log(("PASS" if good else "FAIL") + f" placeholder dismissed={gone} app alive={p.alive()} cursor={dt.cursor_state()}")
+        log(("PASS" if good else "FAIL") + f" settings window={bool(dlg)} (real window, not placeholder={real}) pointer_still_replaced={dt.cursor_state() == 'replaced'} overlay_visible={overlay_visible()} alive={p.alive()}")
+        # a second Settings… click focuses the same single window
+        labels, clicked = choose(tray, "Settings…")
+        time.sleep(0.4)
+        found = []
+        ENUM = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        def cb(h, l):
+            buf = ctypes.create_unicode_buffer(128)
+            user32.GetWindowTextW(h, buf, 128)
+            if buf.value == settings_title and user32.IsWindowVisible(h):
+                found.append(h)
+            return True
+        user32.EnumWindows(ENUM(cb), 0)
+        good = labels == EXPECTED_RUN and clicked and len(found) == 1 and found[0] == dlg
+        ok = ok and good
+        log(("PASS" if good else "FAIL") + f" Settings again: windows={len(found)} same={found[:1] == [dlg]} clicked={clicked}")
+        # close the settings window: Punch keeps running and the pointer stays replaced
+        user32.PostMessageW(dlg, WM_CLOSE, 0, 0)
+        end = time.perf_counter() + 3.0
+        while time.perf_counter() < end and dt.find_window(settings_title):
+            time.sleep(0.05)
+        gone = dt.find_window(settings_title) is None
+        time.sleep(0.3)
+        good = gone and p.alive() and dt.cursor_state() == "replaced" and overlay_visible()
+        ok = ok and good
+        log(("PASS" if good else "FAIL") + f" settings closed={gone} app alive={p.alive()} cursor={dt.cursor_state()} overlay_visible={overlay_visible()}")
         # Quit still works afterwards
         labels, clicked = choose(tray, "Quit")
         dtr = dt.wait_state("normal", 2.0, step=0.01)
@@ -576,7 +591,7 @@ window.__TAURI__ = {core: {invoke: (n, a) => {
 
         pump(0.5)
         c_running = page.evaluate("clock")
-        pump(0.12, [[1, 450, 300]])   # hold left button: desktopButtons=1, tap starts
+        pump(0.12, [[1, 375, 375]])   # hold left button at the pointer: desktopButtons=1, tap starts (no drag)
         held = page.evaluate("[desktopButtons, pet.tap < .5, NOTES.length, EV.filter(e => e[0] === 'pointerdown').length]")
         ev_before, notes_before = page.evaluate("[EV.length, NOTES.length]")
         # Pause arrives while a tick is in flight; its response still carries click edges

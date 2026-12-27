@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex};
@@ -47,9 +48,8 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetCursorInfo, GetCursorPos, GetMessageW,
-    GetSystemMetrics, LoadCursorW, MessageBoxW, OCR_APPSTARTING, OCR_WAIT, RegisterClassW, ShowWindow, CURSORINFO, CURSOR_SHOWING, HCURSOR, ICONINFO, IDC_APPSTARTING, IDC_WAIT, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNOACTIVATE, SetSystemCursor, SetWindowPos, SystemParametersInfoW,
-    TranslateMessage, HICON, HWND_TOPMOST, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NO, OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW,
-    OCR_SIZENWSE, OCR_SIZENS, OCR_SIZEWE, OCR_UP, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
+    GetSystemMetrics, LoadCursorW, OCR_APPSTARTING, OCR_WAIT, RegisterClassW, ShowWindow, CURSORINFO, CURSOR_SHOWING, HCURSOR, ICONINFO, IDC_APPSTARTING, IDC_WAIT, SW_HIDE, SW_SHOWNOACTIVATE, SetSystemCursor, SetWindowPos, SystemParametersInfoW,
+    TranslateMessage, HICON, HWND_TOPMOST, OCR_NORMAL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
     RI_MOUSE_MIDDLE_BUTTON_UP, RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, SM_SWAPBUTTON, SPI_SETCURSORS,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_HOTKEY, WM_INPUT, WNDCLASSW, MSG,
 };
@@ -74,8 +74,144 @@ static LOG_LAST: AtomicU64 = AtomicU64::new(0);
 static RAW_OK: AtomicBool = AtomicBool::new(false); // passive Raw Input mouse observation registered
 static RAW_FAILED: AtomicBool = AtomicBool::new(false); // reading raw input failed: stop observing, show pointer
 static PAUSED: AtomicBool = AtomicBool::new(false); // paused from the tray: normal pointer, overlay hidden
-static REPLACE_MODE: AtomicBool = AtomicBool::new(false); // started with --replace
-static REPLACE_LOCK: Mutex<()> = Mutex::new(()); // serialises hide/restore between poll_loop and the tray
+static REPLACE_MODE: AtomicBool = AtomicBool::new(false); // pointer mode at startup
+static REPLACE_LOCK: Mutex<()> = Mutex::new(()); // serialises hide/restore between poll_loop, the tray and settings
+static HOTKEY_TRIED: AtomicBool = AtomicBool::new(false); // RegisterHotKey has been attempted
+static POINTER_DOT: AtomicBool = AtomicBool::new(true); // saved pointer setting: Red dot (true) or My normal pointer (false)
+static FORCE_REPLACE: AtomicBool = AtomicBool::new(false); // --replace test flag
+static FORCE_FALLBACK: AtomicBool = AtomicBool::new(false); // --fallback test flag
+static SETTINGS_VER: AtomicU64 = AtomicU64::new(1); // bumped on every settings change so the overlay is told
+static SETTINGS: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
+
+// ---- settings: saved immediately, applied at once, defaults if missing or damaged ----
+#[derive(Clone, Copy)]
+struct Settings {
+    pointer_dot: bool,
+    size: u8, // 0 small (70%), 1 medium (100%), 2 large (140%)
+    walk_drag: bool,
+    walk_carry: bool,
+    walk_hug: bool,
+    volume: bool,
+}
+impl Settings {
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true };
+}
+
+fn settings_path() -> PathBuf {
+    if let Some(p) = std::env::var_os("MC_SETTINGS") {
+        return PathBuf::from(p);
+    }
+    if let Some(d) = std::env::var_os("APPDATA") {
+        return PathBuf::from(d).join("MonkeyCursor").join("settings.txt");
+    }
+    std::env::temp_dir().join("MonkeyCursor-settings.txt")
+}
+
+fn parse_settings(text: &str) -> Settings {
+    let mut s = Settings::DEFAULT;
+    for line in text.lines().take(64) {
+        let Some((k, v)) = line.split_once('=') else { continue; };
+        let (k, v) = (k.trim(), v.trim());
+        let flag = match v { "1" | "true" | "on" => Some(true), "0" | "false" | "off" => Some(false), _ => None };
+        match k {
+            "pointer" => if v == "dot" || v == "normal" { s.pointer_dot = v == "dot"; },
+            "size" => match v { "small" => s.size = 0, "medium" => s.size = 1, "large" => s.size = 2, _ => {} },
+            "walk.drag" => if let Some(b) = flag { s.walk_drag = b; },
+            "walk.carry" => if let Some(b) = flag { s.walk_carry = b; },
+            "walk.hug" => if let Some(b) = flag { s.walk_hug = b; },
+            "volume" => if let Some(b) = flag { s.volume = b; },
+            _ => {}
+        }
+    }
+    s
+}
+
+fn load_settings() -> Settings {
+    let path = settings_path();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let s = parse_settings(&text);
+            log(&format!("settings: loaded {} (pointer={})", path.display(), if s.pointer_dot { "dot" } else { "normal" }));
+            s
+        }
+        Err(e) => {
+            log(&format!("settings: no readable file at {} ({e}); using defaults", path.display()));
+            Settings::DEFAULT
+        }
+    }
+}
+
+fn save_settings(s: &Settings) -> bool {
+    let path = settings_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let text = format!(
+        "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\n",
+        if s.pointer_dot { "dot" } else { "normal" },
+        match s.size { 0 => "small", 1 => "medium", _ => "large" },
+        if s.walk_drag { 1 } else { 0 },
+        if s.walk_carry { 1 } else { 0 },
+        if s.walk_hug { 1 } else { 0 },
+        if s.volume { 1 } else { 0 },
+    );
+    let tmp = path.with_extension("tmp");
+    let ok = std::fs::write(&tmp, &text).is_ok() && std::fs::rename(&tmp, &path).is_ok();
+    if !ok {
+        log(&format!("settings: could not save {}", path.display()));
+    }
+    ok
+}
+
+fn settings_json(s: &Settings) -> String {
+    format!(
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"blocked\":{}}}",
+        if s.pointer_dot { "dot" } else { "normal" },
+        match s.size { 0 => "small", 1 => "medium", _ => "large" },
+        s.walk_drag, s.walk_carry, s.walk_hug, s.volume,
+        // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
+        unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
+    )
+}
+
+fn current_settings() -> Settings {
+    *SETTINGS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn wants_dot() -> bool {
+    FORCE_REPLACE.load(SeqCst) || (!FORCE_FALLBACK.load(SeqCst) && POINTER_DOT.load(SeqCst))
+}
+
+fn push_settings_to_overlay(app: &AppHandle) {
+    let s = current_settings();
+    if let Some(win) = app.get_webview_window("main") {
+        let js = format!("window.__mcSettings && window.__mcSettings({})", settings_json(&s));
+        if let Err(e) = win.eval(js) {
+            log(&format!("settings: overlay update failed: {e}"));
+        }
+    }
+}
+
+fn set_pointer_mode(dot: bool) {
+    POINTER_DOT.store(dot, SeqCst);
+    if dot {
+        if !PAUSED.load(SeqCst) {
+            FALLBACK.store(!wants_dot(), SeqCst);
+        }
+        log(&format!("settings: pointer Red dot; replacing once safety checks pass (allowed={})", wants_dot()));
+    } else {
+        let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        FALLBACK.store(true, SeqCst);
+        let mut restored = true;
+        if REPLACING.load(SeqCst) {
+            restored = unsafe { disable_replacement() };
+            if restored {
+                REPLACING.store(false, SeqCst);
+            }
+        }
+        log(&format!("settings: pointer My normal pointer; normal pointer restored={restored}"));
+    }
+}
 
 fn log(msg: &str) {
     if let Ok(path) = std::env::var("MC_LOG") {
@@ -86,10 +222,8 @@ fn log(msg: &str) {
 }
 
 // ---- pointer replacement (system cursors replaced in memory, never persisted) ----
-const CURSORS: [u32; 14] = [
-    OCR_NORMAL, OCR_IBEAM, OCR_HAND, OCR_APPSTARTING, OCR_WAIT, OCR_CROSS, OCR_UP, OCR_SIZENWSE, OCR_SIZENESW, OCR_SIZEWE, OCR_SIZENS,
-    OCR_SIZEALL, OCR_NO, OCR_HELP,
-];
+// Only the arrow and the two busy pointers become the dot; text, link, resize, move, cross and "no" stay Windows' own.
+const CURSORS: [u32; 3] = [OCR_NORMAL, OCR_APPSTARTING, OCR_WAIT];
 
 unsafe fn set_active(on: bool) {
     let p = HB.load(SeqCst);
@@ -346,9 +480,11 @@ fn hotkey_thread() {
     unsafe {
         if RegisterHotKey(ptr::null_mut(), 1, HOTKEY_MODS, HOTKEY_VK) == 0 {
             log(&format!("hotkey Ctrl+Alt+Shift+M not registered (err {}); fallback", GetLastError()));
+            HOTKEY_TRIED.store(true, SeqCst);
             return;
         }
         HOTKEY_OK.store(true, SeqCst);
+        HOTKEY_TRIED.store(true, SeqCst);
         log("hotkey Ctrl+Alt+Shift+M registered");
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
@@ -683,9 +819,11 @@ fn tray_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<Wry>> {
     let toggle = MenuItem::with_id(app, "toggle-pause", if paused { "Resume" } else { "Pause" }, true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    // The shortcut hint is shown in the native accelerator column; the hotkey itself is
-    // still the single RegisterHotKey in hotkey_thread.
-    let quit = MenuItem::with_id(app, "quit", "Quit\tCtrl+Alt+Shift+M", true, None::<&str>)?;
+    // The shortcut hint is shown only while Ctrl+Alt+Shift+M is ours; if another program
+    // already registered it, the menu says just Quit. The hotkey itself is still the single
+    // RegisterHotKey in hotkey_thread.
+    let quit_label = if HOTKEY_OK.load(SeqCst) { "Quit\tCtrl+Alt+Shift+M" } else { "Quit" };
+    let quit = MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)?;
     Menu::with_items(app, &[&toggle, &settings, &sep, &quit])
 }
 
@@ -720,9 +858,9 @@ fn set_paused(app: &AppHandle, paused: bool) {
                 edges.clear();
             }
             PAUSED.store(false, SeqCst);
-            // In --replace mode FALLBACK clears here, but poll_loop hides the pointer only
-            // after every gate passes again; in safe mode the normal pointer stays visible.
-            FALLBACK.store(!REPLACE_MODE.load(SeqCst), SeqCst);
+            // The pointer setting decides whether FALLBACK clears; poll_loop hides the pointer
+            // only after every safety gate passes again.
+            FALLBACK.store(!wants_dot(), SeqCst);
             log("resumed");
         }
     }
@@ -789,16 +927,104 @@ fn tray_quit(app: &AppHandle) {
     app.exit(0);
 }
 
-/// Settings is built in step D part 3; until then the menu entry says so honestly instead
-/// of opening an empty or fake window. Shown on its own thread so the menu and shortcut
-/// stay responsive while the message box is open.
-fn settings_placeholder() {
-    log("settings: placeholder (Settings is built in part 3)");
-    std::thread::spawn(|| unsafe {
-        let text = wide("Settings aren't ready yet.\nThe Settings window comes in a later step.");
-        let title = wide("Monkey Cursor");
-        MessageBoxW(ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
-    });
+// ---- settings window (single window; closing it never quits Punch) ----
+fn open_settings(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        log("settings: already open; focused the one window");
+        return;
+    }
+    let mut builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("Monkey Cursor settings")
+        .inner_size(920.0, 884.0)
+        .decorations(false)
+        .resizable(false)
+        .center();
+    // Never larger than the screen's work area (the page scrolls). MC_MAX_HEIGHT fakes a short screen in tests.
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let (s, area) = (m.scale_factor(), m.work_area());
+        let (aw, mut ah) = (area.size.width as f64 / s, area.size.height as f64 / s);
+        if let Some(max) = std::env::var("MC_MAX_HEIGHT").ok().and_then(|v| v.parse::<f64>().ok()) {
+            ah = ah.min(max);
+        }
+        let (w, h) = (aw.min(920.0), ah.min(884.0));
+        builder = builder.inner_size(w, h).position(
+            area.position.x as f64 / s + (aw - w) / 2.0,
+            area.position.y as f64 / s + (area.size.height as f64 / s - h) / 2.0,
+        );
+    }
+    // MC_THEME=light|dark forces the look for screenshots; normally it follows Windows.
+    if let Ok(theme) = std::env::var("MC_THEME") {
+        if theme == "dark" || theme == "light" {
+            builder = builder.initialization_script(&format!("window.__mcTheme='{theme}';"));
+        }
+    }
+    match builder.build() {
+        Ok(w) => {
+            let _ = w.set_focus();
+            log("settings: window opened");
+        }
+        Err(e) => log(&format!("settings: window failed to open: {e}")),
+    }
+}
+
+#[tauri::command]
+fn get_settings() -> String {
+    settings_json(&current_settings())
+}
+
+#[tauri::command]
+fn set_setting(app: AppHandle, key: String, value: String) -> String {
+    let mut pointer: Option<bool> = None;
+    let changed: bool;
+    let snapshot: Settings;
+    {
+        let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+        let before = *s;
+        let flag = value == "true" || value == "1" || value == "on";
+        match key.as_str() {
+            "pointer" => if value == "dot" || value == "normal" {
+                s.pointer_dot = value == "dot";
+                pointer = Some(s.pointer_dot);
+            },
+            "size" => match value.as_str() { "small" => s.size = 0, "medium" => s.size = 1, "large" => s.size = 2, _ => {} },
+            "walk.drag" => s.walk_drag = flag,
+            "walk.carry" => s.walk_carry = flag,
+            "walk.hug" => s.walk_hug = flag,
+            "volume" => s.volume = flag,
+            _ => {}
+        }
+        changed = (s.pointer_dot, s.size, s.walk_drag, s.walk_carry, s.walk_hug, s.volume)
+            != (before.pointer_dot, before.size, before.walk_drag, before.walk_carry, before.walk_hug, before.volume);
+        if changed {
+            if !save_settings(&s) {
+                log("settings: applied in memory but save failed");
+            }
+        }
+        snapshot = *s;
+    }
+    if changed {
+        SETTINGS_VER.fetch_add(1, SeqCst);
+        if let Some(dot) = pointer {
+            set_pointer_mode(dot);
+        }
+        log(&format!("settings: {key}={value} applied; now {}", settings_json(&snapshot)));
+        push_settings_to_overlay(&app);
+    }
+    settings_json(&snapshot)
+}
+
+#[tauri::command]
+fn settings_close(window: tauri::WebviewWindow) -> Result<(), String> {
+    log("settings: closed by its X; Punch keeps running");
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn settings_drag(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
 }
 
 pub fn run() {
@@ -809,8 +1035,17 @@ pub fn run() {
             "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-features=CalculateNativeWinOcclusion",
         );
     }
-    // Safe default: normal pointer visible beside Punch. `--replace` opts in to replacing it.
-    let replace = std::env::args().any(|a| a == "--replace");
+    // The saved pointer setting decides the startup mode (Red dot by default). `--replace`
+    // and `--fallback` force a mode for tests; `--fallback` is the old safe default.
+    let args: Vec<String> = std::env::args().collect();
+    let replace_flag = args.iter().any(|a| a == "--replace");
+    let fallback_flag = args.iter().any(|a| a == "--fallback");
+    FORCE_REPLACE.store(replace_flag, SeqCst);
+    FORCE_FALLBACK.store(fallback_flag, SeqCst);
+    let saved = load_settings();
+    POINTER_DOT.store(saved.pointer_dot, SeqCst);
+    *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = saved;
+    let replace = wants_dot();
     FALLBACK.store(!replace, SeqCst);
     REPLACE_MODE.store(replace, SeqCst);
 
@@ -840,7 +1075,7 @@ pub fn run() {
     }
 
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![tick, note])
+        .invoke_handler(tauri::generate_handler![tick, note, get_settings, set_setting, settings_close, settings_drag])
         .setup(move |app| {
             let (_, _, l, t, w, h, _) = unsafe { read_cursor() };
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -868,6 +1103,14 @@ pub fn run() {
             // Tray icon near the clock: full-colour Punch while running, grey eyes shut when
             // paused. Menu events arrive on the main thread; handle them on a worker thread
             // because tray updates and the Settings message box post back to the event loop.
+            // Register the shortcut first so the tray menu knows whether to show its hint.
+            std::thread::spawn(hotkey_thread);
+            for _ in 0..200 {
+                if HOTKEY_TRIED.load(SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
             let menu = tray_menu(app.handle(), false)?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(tray_image(false))
@@ -878,7 +1121,10 @@ pub fn run() {
                     let app = app.clone();
                     std::thread::spawn(move || match id.as_str() {
                         "toggle-pause" => set_paused(&app, !PAUSED.load(SeqCst)),
-                        "settings" => settings_placeholder(),
+                        "settings" => {
+                            let handle = app.clone();
+                            let _ = app.run_on_main_thread(move || open_settings(&handle));
+                        }
                         "quit" => tray_quit(&app),
                         _ => {}
                     });
@@ -901,7 +1147,6 @@ pub fn run() {
                 }
                 Err(e) => log(&format!("watcher failed to start: {e}; fallback")),
             }
-            std::thread::spawn(hotkey_thread);
             std::thread::spawn(session_thread);
             let volume_app = app.handle().clone();
             std::thread::spawn(move || volume_thread(volume_app));
@@ -935,8 +1180,11 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
     let mut last_js_clock = u64::MAX;
     let mut ready = false;
     let mut last_top = Instant::now() - Duration::from_secs(1);
-    if !replace {
-        log("safe default: normal pointer stays visible beside Punch (use --replace to hide it)");
+    let mut last_settings_ver = 0u64;
+    if replace {
+        log("pointer mode: Red dot (hides the normal pointer once the safety checks pass)");
+    } else {
+        log("pointer mode: My normal pointer (normal pointer stays visible beside Punch)");
     }
     unsafe {
         let hb = HB.load(SeqCst);
@@ -968,6 +1216,11 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
             if fresh_frame {
                 last_js_clock = js_clock;
                 ptr::write_volatile(hb.add(common::OFF_TICK) as *mut u64, now);
+                let ver = SETTINGS_VER.load(Relaxed);
+                if ver != last_settings_ver {
+                    last_settings_ver = ver;
+                    push_settings_to_overlay(&app);
+                }
             }
 
             // Re-raise the overlay above any topmost window that appeared later (menus, Start,
@@ -1005,6 +1258,13 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
                         REPLACING.store(false, SeqCst);
                         log("paused: normal pointer restored on retry");
                     }
+                }
+            } else if FALLBACK.load(SeqCst) && REPLACING.load(SeqCst) {
+                // The pointer setting was switched to My normal pointer while replacing.
+                let ok = disable_replacement();
+                if ok {
+                    REPLACING.store(false, SeqCst);
+                    log("pointer setting normal: normal pointer restored");
                 }
             } else if !REPLACING.load(SeqCst) {
                 if !FALLBACK.load(SeqCst) {

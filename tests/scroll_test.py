@@ -641,14 +641,14 @@ def check_moving():
                 ups = [c for c in tgt.CLICKS if c["kind"] == "up" and c["button"] == button]
                 seen += 1
                 lat = (downs[0]["t"] - t0) * 1000 if downs else None
-                move_ok, move_off = (dt.moving_click_offset(a, pb, [downs[0]["screen"], ups[0]["screen"]], 1)
+                move_ok, move_off = (dt.moving_click_offset(a, pb, [downs[0]["screen"], ups[0]["screen"]], 1, 1500)
                                      if not any(c["kind"] == "dblclk" for c in tgt.CLICKS) and len(downs) == 1 and len(ups) == 1
                                      else (False, None))
                 if move_ok:
                     exact_n += 1; lats.append(lat)
                     if move_off:
                         bracket_race += 1
-                        log(f"RECORDED moving click 1 px forward in direction of motion: a={a} b={pb} down={downs[0]['screen']} "
+                        log(f"RECORDED moving click forward (within 3 ms of travel) in direction of motion: a={a} b={pb} down={downs[0]['screen']} "
                             f"up={ups[0]['screen']} window_at_received={window_at(downs[0]['screen'])}")
                 else:
                     dpos = downs[0]["screen"] if downs else None

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.monkeycursor.test",
   "build": {
-    "frontendDist": ["../../index.html"]
+    "frontendDist": ["../../index.html", "src/settings.html"]
   },
   "app": {
     "withGlobalTauri": true,

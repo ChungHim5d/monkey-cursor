@@ -14,7 +14,7 @@
   button:focus-visible{outline:3px solid #c95a12}
   #file{position:fixed;left:0;top:0;width:76px;text-align:center;font-size:13px;font-weight:600}
   #file svg{display:block;margin:0 auto 4px;filter:drop-shadow(0 2px 2px rgba(47,59,37,.2))}
-  #pet{position:fixed;left:0;top:0;width:420px;height:360px;pointer-events:none}
+  #pet{position:fixed;left:0;top:0;width:640px;height:560px;pointer-events:none}
 </style>
 <main>
   <h1>Monkey Cursor</h1>
@@ -26,7 +26,7 @@
 <canvas id="pet" aria-hidden="true"></canvas>
 <script>
 const cv = document.getElementById('pet'), g = cv.getContext('2d'), label = document.getElementById('state');
-const W = 420, H = 360, ROOT = [210, 215], SPOT = [-56, -94];   // feet in the canvas; click point relative to the feet
+const W = 640, H = 560, ROOT = [310, 320], SPOT = [-56, -94];   // feet in the canvas; click point relative to the feet
 const DPR = Math.min(devicePixelRatio || 1, 3);
 cv.width = W * DPR; cv.height = H * DPR;
 const FUR = '#83786c', ARM = '#6a6057', SKIN = '#f2c3a2', INK = '#1f120b', OR = '#e8701f', ORD = '#c95a12', PALE = '#fbd59a', PAD = '#f29a45', VINE = '#6f9a4a';
@@ -182,6 +182,16 @@ const fileEl = document.getElementById('file'), file = {x: innerWidth * .16, y: 
 let grab = null, got = false;
 let idle = 0, clock = 0, stroll = 0, lap = 'hug';
 const WALKS = ['drag', 'carry', 'hug'], SAYS = {hug: 'Walking…', drag: 'Dragging his toy…', carry: 'Carrying his toy…', run: 'Running…'}, CALLS = {louder: 'Volume up…', softer: 'Volume down…', mute: 'Muted…'};
+// desktop settings (desktop/app/src/settings.html): size, walks and volume reactions. The overlay's Rust side pushes them in through __mcSettings.
+const settings = {size: 'medium', walks: {drag: true, carry: true, hug: true}, volume: true};
+const activeWalks = () => { const on = WALKS.filter(w => settings.walks[w]); return on.length ? on : ['hug']; };
+window.__mcSettings = s => {
+  if (!s || typeof s !== 'object') return;
+  if (['small', 'medium', 'large'].includes(s.size)) settings.size = s.size;
+  if (s.walks) for (const w of WALKS) if (typeof s.walks[w] === 'boolean') settings.walks[w] = s.walks[w];
+  if (typeof s.volume === 'boolean') { settings.volume = s.volume; if (!s.volume) { systemVoice = null; pet.voice = 9; pet.say = 0; } }
+  const walks = activeWalks(); if (!walks.includes(pet.mode)) pet.mode = walks[0];
+};
 
 const mood = (tap, walk, rest, how = 'hug') => how === 'file' ? 'Moving your file…' : how === 'dizzy' ? 'Dizzy…' : how === 'wake' ? 'Waking up…' : how === 'load' ? 'Loading…' : how === 'climb' ? 'Climbing…' : how === 'slide' ? 'Sliding down…' : CALLS[how] || (tap < .5 ? 'Tap!' : walk > .25 ? SAYS[how] : rest > .75 ? 'Zzz…' : 'Cuddling');
 console.assert(mood(0, 1, 1) === 'Tap!' && mood(9, 1, 0) === 'Walking…' && mood(9, 1, 0, 'carry') === 'Carrying his toy…' && mood(9, 0, 0, 'file') === 'Moving your file…' && mood(9, 1, 0, 'dizzy') === 'Dizzy…' && mood(9, 0, 1) === 'Zzz…' && mood(9, 0, .4) === 'Cuddling', 'mood rules');
@@ -212,7 +222,7 @@ function startVoice(say, system = false) {
   if (!system) pet.tap = 9;
 }
 function startSystemVoice(say) {
-  if (grab || pet.dizzy < DAZED || ![-1, 0, 1].includes(say)) return false;
+  if (!settings.volume || grab || pet.dizzy < DAZED || ![-1, 0, 1].includes(say)) return false;
   if (!systemVoice || pet.voice >= VOICE) {
     startVoice(say, true);
     systemVoice = {last: clock, direction: say, since: clock, repeated: false, moving: false, seatUntil: 0};
@@ -307,7 +317,8 @@ function update(dt) {
   pet.step += dt * 2 * PI * (jogging ? 2 : min(2.6, .9 + speed / 260)) * (pet.walk > .02);
   pet.tap = desktopButtons && pet.tap < .5 ? min(.24, pet.tap + dt) : pet.tap + dt;   // hold the contact pose until release
   if (!busy && !pet.moving && pet.walk > .3 && speed > 15) {   // each time he sets off he swaps walking style
-    pet.moving = true; pet.mode = stroll > 0 ? lap : WALKS[(WALKS.indexOf(pet.mode) + 1) % 3];
+    const walks = activeWalks();
+    pet.moving = true; pet.mode = stroll > 0 ? lap : walks[(walks.indexOf(pet.mode) + 1) % walks.length];
     pet.along = pet.vx > 0 ? 0 : PI;
     if (!pet.daze) pet.trail = [-pet.vx / speed * 90, -pet.vy / speed * 90];
   }
@@ -453,8 +464,10 @@ function draw() {
     }
   }
 
-  g.setTransform(DPR, 0, 0, DPR, ROOT[0] * DPR, ROOT[1] * DPR);
-  g.clearRect(-ROOT[0], -ROOT[1], W, H);
+  const SZ = {small: .7, medium: 1, large: 1.4}[settings.size] || 1;   // size scales around SPOT, so the click point stays exact
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, W * DPR, H * DPR);
+  g.setTransform(DPR * SZ, 0, 0, DPR * SZ, (ROOT[0] + SPOT[0] * (1 - SZ)) * DPR, (ROOT[1] + SPOT[1] * (1 - SZ)) * DPR);
   g.fillStyle = 'rgba(47,59,37,.13)'; g.beginPath(); g.ellipse(-2 - lie * 2 + R * 12 * sin(pet.yaw) + S * cam.shift, mix(4, 3, lie) + pet.high, mix(34, 53, C) + lie * 8 - bob + R * 14 * Math.abs(sin(pet.yaw)), 9, 0, 0, 7); g.fill();
   if (S > .02) { g.beginPath(); g.ellipse(-90, 3 + pet.high, S * 40, S * 9, 0, 0, 7); g.fill(); }
   if (upright > .02) { g.beginPath(); g.ellipse(view(tb)[0], 4 - laid * 18, upright * 36, upright * 9, 0, 0, 7); g.fill(); }
@@ -479,7 +492,7 @@ function draw() {
     const word = (loud ? ['OOH', 'OOH', 'AAAH!'] : ['ooh', 'ooh', 'aah…'])[i], shake = loud && !still ? sin(clock * 50 + i) * 1.2 * (u < .8) : 0;
     g.save(); g.font = `800 ${size}px system-ui`; g.textAlign = 'center'; g.lineJoin = 'round'; g.globalAlpha = 1 - ease((pet.voice - VOICE + .3) / .3);
     const half = g.measureText(word).width / 2 + 6;
-    g.translate(max(x, half - pet.x + SPOT[0]) + shake, max(pet.x < 100 ? [-118, -140, -172][i] : y, size + 4 - pet.y + SPOT[1])); g.rotate(turn);
+    g.translate(max(x, half - pet.x / SZ + SPOT[0]) + shake, max(pet.x < 100 * SZ ? [-118, -140, -172][i] : y, size + 4 - pet.y / SZ + SPOT[1])); g.rotate(turn);
     g.lineWidth = 5; g.strokeStyle = '#fff'; g.strokeText(word, 0, 0); g.fillStyle = ORD; g.fillText(word, 0, 0); g.restore();
   });
   cv.style.transform = `translate(${pet.x - ROOT[0] - SPOT[0]}px,${pet.y - ROOT[1] - SPOT[1]}px)`;

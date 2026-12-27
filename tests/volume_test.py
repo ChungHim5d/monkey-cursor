@@ -141,7 +141,7 @@ def check_visual():
       const paintText = g.fillText.bind(g), paintHead = punchHead, paintHand = hand;
       let frame;
       g.fillText = (word, ...a) => {
-        if (g.globalAlpha > .05 && /^(ooh|aah)/i.test(word)) frame.words.push(word);
+        if (g.globalAlpha > .05 && /^(ooh|aah|aaah)/i.test(word)) frame.words.push(word);
         paintText(word, ...a);
       };
       punchHead = (...a) => { frame.head = view(a[0]); frame.open = a[5]; paintHead(...a); };
@@ -193,7 +193,11 @@ def check_visual():
         page.add_init_script(fixture + bridge)
 
         def run(events, length=3, speed=0, stop=0, click=-1):
-            page.goto((ROOT / "index.html").as_uri() + "#film")
+            url = (ROOT / "index.html").as_uri() + "#film"
+            if page.url.startswith((ROOT / "index.html").as_uri()):
+                page.reload()   # same-URL hash navigation does not reload; start each run fresh
+            else:
+                page.goto(url)
             return page.evaluate(render, dict(events=events, length=length, speed=speed, stop=stop, click=click))
 
         held = run([(i / 30, 1) for i in range(120)], length=5)
