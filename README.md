@@ -91,7 +91,6 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 | Switch | Starts as | What counts |
 |---|---|---|
 | **Taking a screenshot** | Off | The Snipping Tool is in front |
-| **Watching full-screen video** | On | A common web browser or video player fills the screen |
 | **Presenting** | On | A PowerPoint slide show, or Windows presentation mode |
 | **Using apps I choose** | None chosen | An app you picked is in front. Pick from the open apps or **Browse** |
 | **On battery saver** | On | Windows battery saver is on |
@@ -121,8 +120,7 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 - Scrolling during a volume reaction can leave the words on screen until they fade.
 - Apps that use their own busy pointer may not start the loading ring.
 - Touchpad scrolling, and muting while moving, have not been fully tested.
-- There are no switches for full-screen games, screen sharing or screen recording, because Windows gives no dependable sign of them. Use **Pause**, or add the app under **Using apps I choose**.
-- A full-screen web browser counts as video, even when no video is playing.
+- There are no switches for full-screen video, full-screen games, screen sharing or screen recording, because Windows gives no dependable sign of them. Use **Pause**, or add the app under **Using apps I choose**.
 - Battery saver and Windows presentation mode have not been tested switched on.
 
 Found something else? [Open an issue](../../issues) and say what you were doing when it happened.

@@ -243,11 +243,11 @@ Writes `reports/loading-evidence.log`.
 `rules_thread` in `app/src/windows.rs` looks every 200 ms; a match behaves like the tray's
 Pause, and Punch returns 1 s after all matches end. No swap happens while a mouse button is
 held, and a signal that cannot be read changes nothing. Switches: screenshot (Snipping Tool
-in front), full-screen video (a listed browser or player fills the screen), presenting
+in front), presenting
 (PowerPoint slide show or Windows presentation mode), chosen apps, battery saver, typing
 (keyboard Raw Input, header only, registered only while the switch is on).
 
-Left out, no dependable Windows signal: full-screen games, screen sharing, screen recording.
+Left out, no dependable Windows signal: full-screen video, full-screen games, screen sharing, screen recording.
 
 No Mac support. The mouse wheel is not forwarded to the page.
 

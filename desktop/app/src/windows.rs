@@ -114,7 +114,7 @@ struct Settings {
     volume: bool,
     welcomed: bool, // the welcome window has been shown once
     when_battery: bool,
-    when_video: bool,
+    when_video: bool, // no switch: nothing tells video apart. Kept so a saved value survives
     when_present: bool,
     when_shot: bool,
     when_typing: bool,
@@ -210,14 +210,13 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"when.present\":{},\"when.shot\":{},\"when.typing\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"when.shot\":{},\"when.typing\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
         // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
         s.when_battery,
-        s.when_video,
         s.when_present,
         s.when_shot,
         s.when_typing,
@@ -955,13 +954,6 @@ fn loading_thread(app: AppHandle) {
 const RULES_POLL_MS: u64 = 200;
 const RESUME_AFTER: Duration = Duration::from_secs(1);
 
-// Full-screen video is judged from the app and its window: there is no Windows "video" signal.
-const VIDEO_APPS: [&str; 14] = [
-    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
-    "vlc.exe", "mpc-hc64.exe", "mpc-be64.exe", "potplayermini64.exe", "mpv.exe",
-    "microsoft.media.player.exe", "video.ui.exe", "wmplayer.exe",
-];
-
 /// Covers its whole monitor with no title bar (a maximised window keeps one).
 unsafe fn fills_screen(hwnd: HWND) -> bool {
     let mut r: RECT = std::mem::zeroed();
@@ -1070,13 +1062,6 @@ fn rules_match(s: &Settings) -> Option<bool> {
             unknown = true;
         } else if power.SystemStatusFlag == 1 {
             return Some(true);
-        }
-    }
-    if s.when_video {
-        match &front {
-            Some(exe) if full && VIDEO_APPS.contains(&exe.as_str()) => return Some(true),
-            Some(_) => {}
-            None => unknown = true,
         }
     }
     if s.when_present {
@@ -1369,7 +1354,6 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "walk.hug" => s.walk_hug = flag,
             "volume" => s.volume = flag,
             "when.battery" => s.when_battery = flag,
-            "when.video" => s.when_video = flag,
             "when.present" => s.when_present = flag,
             "when.shot" => s.when_shot = flag,
             "when.typing" => s.when_typing = flag,
