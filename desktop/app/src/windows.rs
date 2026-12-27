@@ -1381,7 +1381,7 @@ fn show_welcome_once(app: &AppHandle) {
     s.welcomed = true;
     save_settings(&s);
     drop(s);
-    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 662.0, None, 1.0);
+    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 576.0, None, 1.0);
 }
 
 fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64, height: f64, init: Option<&str>, zoom: f64) {
@@ -1835,7 +1835,7 @@ mod tests {
     #[test]
     fn version_and_update_status_fields() {
         let j = settings_json(&Settings::DEFAULT);
-        assert!(j.contains("\"version\":\"1.2.5\""), "{j}");
+        assert!(j.contains("\"version\":\"1.2.6\""), "{j}");
         assert!(j.contains("\"update.auto\":true"), "{j}");
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);
