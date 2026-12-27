@@ -711,11 +711,16 @@ fn self_test() -> ! {
     let before = NSCursor::currentSystemCursor();
     log(&format!("self-test: start current={:?}", before.is_some()));
     let set = set_red_dot();
-    println!("SET_RED_DOT={set}");
     let restored = restore_arrow();
     let arrow = NSCursor::arrowCursor();
     let now_is_arrow = showing(Retained::as_ptr(&arrow) as *const NSCursor as usize);
-    println!("RESTORED={restored} ARROW_SHOWING={now_is_arrow}");
+    {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "SET_RED_DOT={set}");
+        let _ = writeln!(out, "RESTORED={restored} ARROW_SHOWING={now_is_arrow}");
+        let _ = out.flush();
+    }
     std::process::exit(if set && restored && now_is_arrow { 0 } else { 1 });
 }
 

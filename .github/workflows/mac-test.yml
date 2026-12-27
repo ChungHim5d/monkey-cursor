@@ -29,8 +29,11 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          "desktop/dist/Monkey Cursor.app/Contents/MacOS/monkey-cursor" --self-test | tee desktop/dist/selftest.txt
-          echo "SELFTEST_EXIT=$?" | tee -a desktop/dist/selftest.txt
+          "desktop/dist/Monkey Cursor.app/Contents/MacOS/monkey-cursor" --self-test > desktop/dist/selftest.txt 2>&1
+          code=$?
+          echo "SELFTEST_EXIT=$code" >> desktop/dist/selftest.txt
+          cat desktop/dist/selftest.txt
+          exit 0
       - name: Checksums
         run: shasum -a 256 desktop/dist/*.dmg | tee desktop/dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
