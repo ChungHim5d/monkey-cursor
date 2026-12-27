@@ -14,3 +14,7 @@ Thumbs.db
 
 # Secrets
 .env
+
+# Local working output
+reports/
+checks/

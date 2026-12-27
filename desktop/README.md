@@ -1,4 +1,4 @@
-# Monkey Cursor: Windows app (Step D parts 1-3A)
+# Monkey Cursor for Windows
 
 Windows build of the desktop app. The overlay embeds the repo's `index.html`
 and draws Punch in a transparent, always-on-top, click-through window covering the
@@ -14,7 +14,7 @@ points. All Windows code for each is in its own `windows.rs` selected by one
 `#[cfg(target_os = "windows")]`; `mac.rs` in each is a Step E placeholder that does
 nothing and never hides the pointer. Windows crates are `[target.'cfg(windows)'.dependencies]`.
 
-## Build (needs Rust, MSVC Build Tools and the WebView2 runtime; already on this PC)
+## Build (needs Rust, MSVC Build Tools and the WebView2 runtime)
 
     cd desktop
     cargo build --release
@@ -85,24 +85,6 @@ shut and the first item reads **Resume**.
   and lets the watcher exit. If Windows refuses the restore, the watcher keeps trying
   after exit, as with a crash.
 
-### Part 1 owner checks by hand
-
-1. Run `monkey-cursor.exe --replace`. Find Punch's face in the tray (open the
-   hidden icons chevron if needed). Click it: the menu shows Pause, Settings… and Quit
-   with Ctrl+Alt+Shift+M.
-2. Click **Pause**: the normal arrow returns at once, Punch disappears, and the tray
-   icon turns grey with shut eyes. Click it again: the menu now starts with Resume.
-3. Click **Resume**: the red-dot pointer and Punch return. Click a button in another
-   app: the click lands.
-4. Click the icon and choose **Settings…**: the Settings window opens (see the checks
-   below); Punch keeps working.
-5. Click the icon and choose **Quit**: the normal pointer is back, Punch and the tray
-   icon are gone.
-6. Repeat with no `--replace` (safe default): Pause hides Punch and keeps the normal
-   arrow; Resume brings him back beside the arrow.
-7. Pause, then press Ctrl+Alt+Shift+M: the app still quits. Crash, freeze in Resource
-   Monitor and sign-out still restore the pointer exactly as in Step C.
-
 ## Settings window (part 3, part A)
 
 On a short screen the window shrinks to the work area and the settings scroll under the title bar.
@@ -124,60 +106,10 @@ are left out.
   Punch follows and taps, and real clicks reach the controls underneath.
 - Missing or damaged settings files use defaults and never crash.
 
-### Part 3A owner checks by hand
-
-1. Double-click `monkey-cursor.exe` straight from Explorer (no shortcut flags): the
-   red dot pointer replaces the arrow and Punch follows it; the tray icon is there.
-2. Tray → **Settings…**: the Settings window appears in your Windows light or dark look.
-   Click **Settings…** again: no second window appears.
-3. Pick **My normal pointer**: your normal arrow is back immediately and Punch follows
-   beside it. Pick **Red dot**: the red dot returns immediately.
-4. Pick **Small**, **Medium**, **Large**: Punch grows/shrinks at once and clicks still land
-   exactly where the dot is.
-5. Turn **Drag** and **Carry** off and walk slowly: he hugs the toy. Turn all three off:
-   he still hugs. Turn **Volume reactions** off, press a volume key: no call-out; turn it
-   on: calls return.
-6. Close the Settings window with its ✕: Punch keeps running. Reopen Settings: your
-   choices are still selected. Quit from the tray: the normal pointer is back.
-7. Start another app that uses Ctrl+Alt+Shift+M, then open the tray menu: the Quit entry
-   shows no shortcut hint, and Punch stays beside the normal pointer because the shortcut
-   check fails.
-
-### Try this round (about 3 minutes)
-
-1. Double-click `monkey-cursor.exe`. Hover a text box, a web link and a window edge: you
-   see Windows' I-beam, hand and resize arrows. On plain space you see the red dot.
-2. Settings → **Large**. Walk, shake, scroll and drag left and right: nothing is cut off.
-3. Resource Monitor → CPU → right-click `monkey-cursor.exe` → **Suspend Process**, wait
-   2 s (normal arrow returns), then **Resume Process**. Open Settings: it says
-   "Restart Monkey Cursor to use the red dot again." Quit and start it again: the dot is back.
-
 Automated settings evidence (own temporary settings files, real clicks, on-screen checks,
 screenshots `reports/settings-app-light.png` and `reports/settings-app-dark.png`):
 
     python tests/settings_test.py all
-
-## Owner checks still to do by hand
-
-1. Double-click `monkey-cursor.exe`: the normal arrow stays visible; Punch follows
-   beside it. Click a button in another app: the click lands. Press Ctrl+Alt+Shift+M to quit.
-2. Run `monkey-cursor.exe --replace`: the arrow disappears and Punch is the pointer.
-   Press Ctrl+Alt+Shift+M: the normal arrow is back at once.
-3. With `--replace` running, open Task Manager, find *Monkey Cursor* (or
-   `monkey-cursor.exe`), right-click **End task** (and once also try **End task** on the
-   app group / `taskkill /PID <punch> /T /F` in a terminal). Time until the normal arrow is
-   back: must be 2 s or less. The separate `mc-watch.exe` survives the process-tree kill,
-   restores the arrow and then exits by itself.
-4. Freeze check with `--replace`: in **Resource Monitor** (search "Resource Monitor" in
-   Start), CPU tab, right-click `monkey-cursor.exe` and choose **Suspend Process**
-   (Windows 11 Task Manager has no Suspend item). Within about 2 s the arrow must come
-   back while Punch is still listed. Choose **Resume Process**: Punch stays beside the
-   normal arrow and does not hide it again. Quit with Ctrl+Alt+Shift+M.
-5. Sign-out / sign-in check (do it when no work is open; NOT VERIFIED until the owner
-   records it): with `--replace` running, sign out, sign back in, confirm the normal
-   pointer is back. A simulated session-end message is tested automatically, not a real sign-out.
-6. Until checks 3 and 5 are verified by the owner, leave pointer replacement off (the
-   default) and treat it as a trial.
 
 ## Automated evidence
 
@@ -224,22 +156,6 @@ show when he stops within two seconds.
 There is no reaction at app start. Pause cancels the reaction and ignores further
 changes until Resume.
 
-### Part 2 owner checks by hand
-
-1. Run `monkey-cursor.exe --replace`. Hold down the keyboard's volume-up key for
-   about a second: Punch should react once (the "OOH OOH AAAH!" call) and finish shortly
-   after you let go, not restart for every step. Hold volume-down the same way ("ooh ooh
-   aah…").
-2. Press the mute key: he covers his mouth. Press it again to unmute: no animation. Check
-   the Windows volume slider and taskbar volume flyout still move normally while he
-   reacts.
-3. Drag the Windows taskbar volume slider with the mouse: the same reactions follow your
-   changes (one reaction while dragging), without the slider lagging or jumping.
-4. Click a button in another app during a reaction: the click lands immediately.
-5. Pause from the tray, change the volume several times, then Resume: no reaction happens
-   while paused or on Resume; the next volume change reacts normally. Quit from the tray
-   and confirm the normal pointer is back.
-
 Automated volume evidence (changes the real system volume briefly and restores it):
 
     python tests/volume_test.py all
@@ -265,24 +181,6 @@ window: scrolling still goes straight to the app under the pointer. Sideways whe
 - While paused nothing reacts or queues up, an active scroll is cancelled, and Resume
   starts fresh.
 
-### Part 2 owner checks by hand
-
-1. Run `monkey-cursor.exe --replace`. Open a long page (browser or document), put
-   the mouse over it and roll the wheel slowly then continuously: the page scrolls
-   normally and immediately, while Punch climbs the vine in one continuous climb. Check
-   the page does not stutter or miss wheel steps.
-2. While still scrolling, roll the wheel the other way: he switches to sliding down at
-   once, still on the vine, without dropping to the ground first. Move the mouse while
-   scrolling: he and the vine stay at the pointer.
-3. Stop scrolling: he stays for about half a second, then comes down and picks the toy up
-   again. Scroll again and left-click: the click lands where it should and he drops the
-   vine back to the toy at once.
-4. Tilt the wheel sideways (or swipe sideways on a touchpad): nothing happens in Punch.
-5. Pause from the tray, scroll several times, then Resume: no reaction while paused or on
-   Resume; the next scroll reacts normally.
-6. Check a touchpad (if available): two-finger scrolling should behave like the wheel.
-   Touchpad scrolling has not been verified on this PC.
-
 Automated scrolling evidence (uses synthetic wheel input, takes on-screen screenshots into
 `reports/scroll-*.png` and leaves no settings changed):
 
@@ -306,19 +204,6 @@ intercepted, and the real drag/drop is never blocked, delayed or changed.
 - On release the pose ends and he picks the toy back up. If the release edge is missed,
   Windows' button-up state is noticed and he lets go within a couple of frames.
 - Nothing happens while paused; Pause cancels the pose and Resume starts fresh.
-
-### Part 2 owner checks by hand
-
-1. Run `monkey-cursor.exe --replace`. Drag a file from Desktop/Explorer to a folder
-   (test copies only): the file lands where you drop it, while Punch shows the drag pose
-   (hand on the dot, toy dragged along, no file drawn).
-2. Drag to select text, drag a window by its title bar and drag a slider: each works
-   normally; Punch shows the same drag pose while the left button is held and lets go on
-   release.
-3. Click and double-click things: the click tap works as before and the drag pose never
-   appears.
-4. Pause while not dragging, try dragging: nothing happens in Punch. Resume: drags work
-   again.
 
 Automated evidence (real OLE file/text drags, window move, slider, clicks, pose pixels):
 
@@ -347,19 +232,6 @@ Windows draws the red dot for them. The check is read-only.
 Apps can use a custom cursor or give busy feedback without changing the cursor.
 Coverage for those cases is unverified.
 
-### Part 2 owner checks by hand
-
-1. Run `monkey-cursor.exe`. Open an app that shows Windows' standard spinner or
-   working-in-background pointer. After about 0.3 s of that feedback, the loading ring
-   should appear with Punch jogging inside it and the toy on his back. Repeat with
-   `--replace` to try the red dot.
-2. Let it run for several seconds: the ring and jog stay continuous and do not restart.
-   Move the mouse: Punch follows the pointer. Click a button in another app and scroll a
-   page: both work immediately; he returns to the wheel afterwards.
-3. When the busy pointer ends, the loading reaction finishes shortly after (never less
-   than 1 s in total). A quick busy flash under 0.3 s should do nothing.
-4. Pause from the tray while busy: the ring stops and the normal pointer returns; Resume
-   while still busy starts loading again after about 0.3 s. Quit restores the pointer.
 Automated loading evidence uses both standard cursor shapes, Windows launch feedback
 and checks of the rendered ring on screen.
 

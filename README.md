@@ -1,50 +1,148 @@
-# Monkey Cursor
+<p align="center">
+  <img src="desktop/app/icons/128x128.png" width="96" height="96" alt="Monkey Cursor icon">
+</p>
 
-A cartoon baby macaque, inspired by Punch of Ichikawa City Zoo, who becomes your mouse pointer and takes his plush orangutan everywhere.
+<h1 align="center">Monkey Cursor</h1>
 
-![Punch walking, tapping and climbing](docs/demo.gif)
+<p align="center">
+  A cartoon baby macaque who becomes your mouse pointer and takes his plush orangutan everywhere.<br>
+  Made in memory of Punch.
+</p>
 
-## Install (Windows)
+<p align="center">
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.0.0-c95a12" alt="Version 1.0.0"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows">
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-24C8DB" alt="Built with Rust and Tauri 2">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-3f7d3a" alt="Licence: MIT"></a>
+</p>
 
-1. Download `Monkey-Cursor-Setup-1.0.0.exe` from the Releases page and run it.
-2. It installs for your account only, with no administrator prompt.
+<p align="center">
+  <a href="../../releases/latest"><b>Download for Windows</b></a>
+</p>
 
-**Windows warning:** the installer is not code-signed, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**, only if you got the file from this project's Releases page.
+<p align="center">
+  <img src="docs/demo.gif" width="500" alt="Punch walking, tapping, climbing a vine and dragging his toy">
+</p>
 
-To remove it, use Windows Settings → Apps → Installed apps → Monkey Cursor → Uninstall. Your saved choices in `%APPDATA%\MonkeyCursor` are kept.
+## Acknowledgement and dedication
+
+**The original idea is not mine.** It comes from **Cat cursor**, created by [@bitan_builds](https://x.com/bitan_builds), and all credit for the idea goes to him. If you like Punch, please visit and support his work: **[try Cat cursor](https://cat-cursor-xi.vercel.app)** and [follow him on X](https://x.com/bitan_builds).
+
+I made Monkey Cursor for fun and to learn. The code and drawings here are my project's own, made from scratch.
+
+**Most of all, it is here to remember Punch**, the beloved little monkey. I visited him once, and I still can't believe it was the only chance I would ever have. I hope everyone who loves him will keep him in their hearts, and that seeing him follow along each day, with his orangutan never far away, brings back a smile.
+
+*This is an unofficial fan tribute. It is not connected to, or endorsed by, Ichikawa City Zoo or @bitan_builds.*
+
+## What Punch does
+
+![Eight of Punch's moves: dragging his toy, carrying it, running, tapping, climbing, loading, volume up and sleeping](docs/moves.gif)
+
+| When you... | Punch... |
+|---|---|
+| Move the mouse | Follows, and hugs, drags or carries his toy |
+| Move it fast | Runs, pulling the toy behind him |
+| Shake it | Gets dizzy and falls onto his toy |
+| Left-click or right-click | Taps the spot with his hand |
+| Middle-click | Taps with the toy's paw |
+| Hold the left button and drag | Holds on with one hand and brings the toy with the other |
+| Scroll | Climbs up or slides down a vine |
+| Change the volume | Calls "OOH OOH AAAH!", or covers his mouth on mute |
+| Wait for Windows to load | Jogs inside the loading ring |
+| Stop for a while | Sleeps on his toy, then yawns when you come back |
+
+## Install
+
+1. Download `Monkey-Cursor-Setup-1.0.0.exe` from the [latest release](../../releases/latest).
+2. Run it. It installs for your account only, with no administrator prompt.
+3. Press **Start** in the welcome window.
+
+**Windows may show "Windows protected your PC"**, because the installer is not code-signed. If you downloaded it from this project's Releases page, choose **More info**, then **Run anyway**.
+
+**Requirements:** Windows 11 and the Microsoft WebView2 runtime, which Windows 11 already includes. Windows 10 has not been tested.
+
+**To uninstall:** Windows Settings → Apps → Installed apps → Monkey Cursor → Uninstall. Your normal pointer comes back.
 
 ## Use
 
-- **Pause:** click Punch's face near the clock (it may be under the ^ arrow) and choose **Pause**. **Resume** brings him back.
-- **Quit:** the same menu, **Quit**.
-- **Emergency shortcut:** **Ctrl + Alt + Shift + M** quits and brings your normal pointer back.
-- **Settings:** pointer, size, walks, volume reactions, and **Start with the computer** (off by default).
+Click Punch's face near the clock to open his menu. If you can't see him, click the small **^** arrow first.
+
+| To... | Do this |
+|---|---|
+| Get your normal pointer back for a while | Menu → **Pause**, then **Resume** |
+| Change how he looks and behaves | Menu → **Settings…** |
+| Close Monkey Cursor | Menu → **Quit** |
+| Close it from the keyboard | **Ctrl + Alt + Shift + M** |
+
+### Settings
+
+| Setting | Choices |
+|---|---|
+| **Pointer** | **Red dot:** Punch replaces your arrow, and the dot marks where you click. **My normal pointer:** your arrow stays and Punch follows beside it. |
+| **Size** | Small, Medium or Large |
+| **Walks** | Hug, Drag, Carry, or any mix |
+| **Volume reactions** | On or off |
+| **Start with the computer** | Off unless you turn it on |
+
+## Your pointer stays safe
+
+- **Windows draws the red dot itself.** Its centre is the exact click point, even when Punch is still catching up.
+- **Your clicks go straight through.** Punch only sits on top of the screen and never blocks the app underneath.
+- **A second small program watches over your pointer.** If Monkey Cursor quits, crashes or freezes, it brings your normal pointer back.
+- **Nothing is changed permanently.** Your Windows pointer settings are never overwritten.
+- **Other pointers stay as they are**, such as the text, link and resize pointers.
+
+## Privacy
+
+- No account, adverts, analytics or tracking.
+- Monkey Cursor notices mouse movement, buttons and scrolling only to animate Punch. It does not save or send them.
+- It makes one kind of request itself: at startup, it asks GitHub whether a newer version exists. It never downloads or installs an update by itself.
+- Your settings are kept in `%APPDATA%\MonkeyCursor\settings.txt`. They stay there after you uninstall, and you can delete them.
 
 ## Known issues
 
-- Windows only. There is no Mac app yet.
-- After fast mouse movement, Punch may not sit before a volume reaction ends.
-- A single volume-down after volume-up can show the last word briefly.
-- Scrolling during a volume reaction can leave the "OOH" words over the vine until they fade.
-- Mute while moving, and touchpad scrolling, are not verified.
-- Apps with their own busy pointer may not start the loading ring.
+- Punch may not sit down for a volume reaction if the mouse has just moved fast.
+- Turning the volume down straight after turning it up can briefly show the last word.
+- Scrolling during a volume reaction can leave the words on screen until they fade.
+- Apps that use their own busy pointer may not start the loading ring.
+- Touchpad scrolling, and muting while moving, have not been fully tested.
 
-## Try it in a browser
+Found something else? [Open an issue](../../issues) and say what you were doing when it happened.
 
-Open `index.html`. There is nothing to install or build.
+## Coming next
 
-## Credits and licences
+- Switching to your normal pointer automatically for games, videos, screen sharing and apps you choose. For now, use **Pause**.
+- A Mac version.
 
-Inspired by the Cat cursor concept by @bitan_builds. All code and art made from scratch.
+## For developers
 
-This is a fan tribute. It is not connected to, or endorsed by, Ichikawa City Zoo.
+**Try Punch without installing:** download this repository and open `index.html` in a browser.
 
-MIT licence, see [LICENSE](LICENSE). What the Windows app ships, with licences: [docs/LICENCES.md](docs/LICENCES.md).
+**Build the Windows app** with Rust, the MSVC Build Tools, Python and [NSIS](https://nsis.sourceforge.io):
 
-## Check it
+```powershell
+python desktop/release.py    # builds the programs and the installer
+```
 
-    pip install playwright pillow
-    playwright install chromium
-    python tests/check.py
+**Check the drawing and movement:**
 
-It tests mouse, touch and file dragging, then draws every pose to `docs/poses.png`. Building the desktop app: [desktop/README.md](desktop/README.md).
+```powershell
+pip install playwright pillow
+playwright install chromium
+python tests/check.py
+```
+
+| Path | Contains |
+|---|---|
+| `index.html` | Punch himself: all his art and movement, in one file |
+| `desktop/app/` | The Windows app: overlay, tray menu, settings and welcome windows |
+| `desktop/watcher/` | The small program that brings your pointer back |
+| `desktop/installer.nsi` | Installer and uninstaller |
+| `tests/` | Automated checks |
+| `docs/` | Design, plan, pictures and licences |
+
+More detail is in [`desktop/README.md`](desktop/README.md). Please read [`AGENTS.md`](AGENTS.md) before changing the design or the pointer code.
+
+## Licence
+
+[MIT](LICENSE) © 2026 Chung Him Au-Yeung. Licences for the third-party parts are listed in [`docs/LICENCES.md`](docs/LICENCES.md).
