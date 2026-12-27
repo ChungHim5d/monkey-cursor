@@ -1,6 +1,6 @@
 // Temporary: a bare background program that does what mac_pointer.rs does, one ingredient at a
 // time, to find which one turns the I-beam into the arrow and what shows a hidden cursor.
-//   lab <seconds> [window] [resize] [order] [pulse]
+//   lab <seconds> [window] [resize] [order] [pulse] [reset]
 import AppKit
 
 let a = Array(CommandLine.arguments.dropFirst()), on = { (s: String) in a.contains(s) }
@@ -13,11 +13,12 @@ let conn = unsafeBitCast(dlsym(rtld, "_CGSDefaultConnection")!, to: Conn.self)
 let setProp = unsafeBitCast(dlsym(rtld, "CGSSetConnectionProperty")!, to: SetProp.self)
 let visible = unsafeBitCast(dlsym(rtld, "CGCursorIsVisible")!, to: Visible.self)
 func background(_ yes: Bool) { _ = setProp(conn(), conn(), "SetsCursorInBackground" as CFString, yes ? kCFBooleanTrue : kCFBooleanFalse) }
-var hides = 0, failed = 0
+var hides = 0, count = 0, failed = 0, row = 0, worst = 0
 func hide() {
     background(true)
-    CGDisplayHideCursor(CGMainDisplayID()); hides += 1
-    if visible() != 0 { failed += 1 }
+    if on("reset") { while count > 0 { CGDisplayShowCursor(CGMainDisplayID()); count -= 1 } }
+    CGDisplayHideCursor(CGMainDisplayID()); hides += 1; count += 1
+    if visible() != 0 { failed += 1; row += 1; worst = max(worst, row) } else { row = 0 }
     if on("pulse") { background(false) }
 }
 
@@ -44,7 +45,7 @@ let timer = Timer(timeInterval: 1 / 60, repeats: true) { _ in
     wasArrow = arrow
     w.setFrameOrigin(NSPoint(x: m.x - w.frame.width / 2, y: m.y - w.frame.height / 2))
     if on("order") && ticks % 60 == 0 { w.orderFrontRegardless() }
-    if Double(ticks) > Double(a[0])! * 60 { print("hides=\(hides) still_visible_after_hide=\(failed)"); exit(0) }
+    if Double(ticks) > Double(a[0])! * 60 { print("hides=\(hides) still_visible_after_hide=\(failed) most_in_a_row=\(worst)"); exit(0) }
 }
 RunLoop.main.add(timer, forMode: .common)
 app.run()

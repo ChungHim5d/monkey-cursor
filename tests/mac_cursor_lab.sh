@@ -13,10 +13,21 @@ one() {  # <ingredients>: mouse away, start it, then go over the text as the app
   s="$($P shapes $X $Y 3)"; v="$($P state $!)"; wait
   say "text  [$*] $s | $v | $(cat $OUT/lab.txt)"
 }
-for go in 1 2; do
+if [ "$1" = text ]; then for go in 1 2; do
   one; one window; one window resize; one window order; one window resize order
   one pulse; one window pulse; one window resize pulse; one window resize order pulse
-done
+done; fi
+type() {  # <ingredients>: type in TextEdit, stir the mouse, click, again and again, as someone writing does
+  $P move -450 -300; open -a TextEdit; sleep 1; $L 13 "$@" > $OUT/lab.txt & p=$!; sleep 1; s=""
+  $P moveto $X $Y; $P click left
+  for i in 1 2 3 4 5; do
+    for k in 0 1 2 3; do $P key $k; done; s="$s $($P state $p)"; $P moveto $((X - i * 9)) $Y; s="$s/$($P state $p)"
+    [ $i = 3 ] && { open -a Finder; sleep 0.5; open -a TextEdit; }
+  done
+  wait; say "type  [$*] $s | $(cat $OUT/lab.txt)"
+}
+if [ "$1" = type ]; then for go in 1 2; do type window; type window reset; type window pulse; type window reset pulse; done; fi
+[ "$1" = dock ] || exit 0
 osascript -e 'tell application "System Events" to tell process "Dock" to get {position, size} of list 1' 2>&1 | tee -a $OUT/result.txt
 dock() {  # <ingredients>: along the Dock, then away from it
   $P move 0 0; $L 9 "$@" > $OUT/lab.txt & p=$!; sleep 1; s=""
@@ -24,4 +35,4 @@ dock() {  # <ingredients>: along the Dock, then away from it
   screencapture -x $OUT/dock.png; $P move 0 0; sleep 1; v="$($P state $p)"; wait
   say "dock  [$*] visible at y/x:$s | after leaving $v | $(cat $OUT/lab.txt)"
 }
-dock; dock window; dock window pulse
+dock; dock window; dock window reset; dock window reset pulse
