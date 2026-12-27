@@ -76,6 +76,7 @@
   [role=switch]{appearance:none;flex:none;width:66px;height:32px;border-radius:16px;background:var(--off);box-shadow:inset 0 -3px #0003;position:relative;cursor:pointer;transition:background .2s}
   [role=switch]::before{content:"";position:absolute;left:3px;top:2px;width:26px;height:26px;border-radius:50%;background:#fffaf0 var(--apple) center/20px no-repeat;transform:rotate(-360deg);transition:left .3s cubic-bezier(.3,1.6,.6,1),transform .3s}
   [role=switch]::after{content:"OFF";position:absolute;right:8px;top:6px;font:800 12px/18px ui-rounded,system-ui,sans-serif;color:var(--card)}
+  [role=switch]:disabled{opacity:.5;cursor:default}
   [role=switch]:checked{background:var(--on)} [role=switch]:checked::before{left:37px;transform:none} [role=switch]:checked::after{content:"ON";right:auto;left:11px}
   .tiles [type=radio]{appearance:none;width:24px;height:24px;border-radius:50%;border:3px solid var(--off);cursor:pointer} .tiles [type=radio]:checked{border-color:var(--pick);background:#fffaf0 var(--apple) center/16px no-repeat}
   .app :is(input,summary):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
@@ -190,13 +191,13 @@
         <div class="tiles walks" role="group" aria-labelledby="h-walks"><label class="tile"><span class="pic" style="width:43px;height:63px;background-image:var(--hug)"></span><span><input type="checkbox" role="switch" id="walk-hug" data-walk="hug" checked>Hug</span></label><label class="tile"><span class="pic" style="width:114px;height:62px;background-image:var(--drag)"></span><span><input type="checkbox" role="switch" id="walk-drag" data-walk="drag" checked>Drag</span></label><label class="tile"><span class="pic" style="width:72px;height:62px;background-image:var(--carry)"></span><span><input type="checkbox" role="switch" id="walk-carry" data-walk="carry" checked>Carry</span></label></div>
         <p class="need-walk" role="status">Switch one on! Until then he hugs his toy.</p>
           <label class="row"><span>Volume reactions<small>Louder? OOH OOH AAAH! Muted? He covers his mouth.</small></span><input type="checkbox" role="switch" id="volume" checked></label>
+          <label class="row"><span>Show Punch in screenshots and recordings<small id="captures-note">Off: you still see him, but he is left out of the picture.</small></span><input type="checkbox" role="switch" id="captures" checked></label>
           <label class="row"><span>Start with the computer</span><input type="checkbox" role="switch" id="autostart"></label>
       </div>
       <div>
         <h3 id="h-normal"><span>Use</span> <span>my</span> <span>normal</span> <span>pointer</span> <span>when…</span></h3>
         <p>On: Punch takes a break. Off: Punch stays with you.</p>
         <div role="group" aria-labelledby="h-normal">
-          <label class="row"><span>Taking a screenshot<small>While the Snipping Tool is in front.</small></span><input type="checkbox" role="switch" data-when="shot"></label>
           <label class="row"><span>Presenting<small>A PowerPoint slide show, or Windows presentation mode.</small></span><input type="checkbox" role="switch" data-when="present" checked></label>
           <details class="apps" id="apps"><summary class="row"><span>Using apps I choose<small id="chosen">No apps chosen</small></span><b class="choose">Choose…</b><b class="done">Done</b></summary>
             <div id="apps-chosen"></div><p>Open now:</p><div id="apps-open"></div>
@@ -217,6 +218,8 @@
   const $ = s => document.querySelector(s);
   const all = s => [...document.querySelectorAll(s)];
   const note = $('#mine-note').textContent;
+  const about = $('#captures-note').textContent;
+  const why = { old: 'Not available: needs Windows 10 version 2004 or newer. He always shows.', failed: 'Windows could not change this. The switch shows what he does now.' };
   function show(s) {
     if (!s || typeof s !== 'object') return;
     $('#ptr-dot').checked = s.pointer === 'dot';
@@ -224,6 +227,9 @@
     for (const v of ['small', 'medium', 'large']) $('#size-' + v).checked = s.size === v;
     for (const w of ['hug', 'drag', 'carry']) $('#walk-' + w).checked = !!(s.walks && s.walks[w]);
     $('#volume').checked = !!s.volume;
+    $('#captures').checked = !!s.captures;
+    $('#captures').disabled = s['captures.note'] === 'old';
+    $('#captures-note').textContent = why[s['captures.note']] || about;
     $('#autostart').checked = !!s.autostart;
     all('[data-when]').forEach(el => { el.checked = !!s['when.' + el.dataset.when]; });
     showApps(s.apps || []);
@@ -262,6 +268,7 @@
   all('[data-walk]').forEach(el => el.addEventListener('change', () => send('walk.' + el.dataset.walk, String(el.checked))));
   $('#volume').addEventListener('change', e => send('volume', String(e.target.checked)));
   all('[data-when]').forEach(el => el.addEventListener('change', () => send('when.' + el.dataset.when, String(el.checked))));
+  $('#captures').addEventListener('change', e => send('show.captures', String(e.target.checked)));
   $('#autostart').addEventListener('change', e => send('autostart', String(e.target.checked)));
   $('#close').addEventListener('click', () => invoke && invoke('settings_close'));
   $('.title').addEventListener('mousedown', e => { if (e.target.id !== 'close' && e.button === 0 && invoke) invoke('settings_drag'); });

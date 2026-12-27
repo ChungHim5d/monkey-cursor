@@ -82,6 +82,7 @@ Click Punch's face near the clock to open his menu. If you can't see him, click 
 | **Size** | Small, Medium or Large |
 | **Walks** | Hug, Drag, Carry, or any mix |
 | **Volume reactions** | On or off |
+| **Show Punch in screenshots and recordings** | On unless you turn it off. Off: you still see him, but he is left out of the picture |
 | **Start with the computer** | Off unless you turn it on |
 
 ### Use my normal pointer when…
@@ -90,7 +91,6 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 
 | Switch | Starts as | What counts |
 |---|---|---|
-| **Taking a screenshot** | Off | The Snipping Tool is in front |
 | **Presenting** | On | A PowerPoint slide show, or Windows presentation mode |
 | **Using apps I choose** | None chosen | An app you picked is in front. Pick from the open apps or **Browse** |
 | **On battery saver** | On | Windows battery saver is on |
@@ -109,6 +109,7 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 - No account, adverts, analytics or tracking.
 - Monkey Cursor notices mouse movement, buttons and scrolling only to animate Punch. It does not save or send them.
 - For **Use my normal pointer when…** it checks which app is in front, whether that app fills the screen, and Windows' battery saver and presentation signals. It never reads window titles, the screen or web pages. Only the names of the apps you choose are saved.
+- **Show Punch in screenshots and recordings** off asks Windows to leave Punch's own window out of captures. It is there to keep your pictures tidy. It is not a security or privacy feature: a camera, or software that reads the screen another way, can still see him.
 - With **Typing** on, it notices that a key moved, never which one. With Typing off it does not listen to what you type in other apps.
 - It makes one kind of request itself: at startup, it asks GitHub whether a newer version exists. It never downloads or installs an update by itself.
 - Your settings are kept in `%APPDATA%\MonkeyCursor\settings.txt`. They stay there after you uninstall, and you can delete them.
@@ -120,6 +121,8 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 - Scrolling during a volume reaction can leave the words on screen until they fade.
 - Apps that use their own busy pointer may not start the loading ring.
 - Touchpad scrolling, and muting while moving, have not been fully tested.
+- Leaving Punch out of captures needs Windows 10 version 2004 or newer. Teams, Zoom and OBS have not been tested.
+- The red dot is the Windows pointer, not part of Punch's window, so that switch does not affect it. Screenshots usually leave the pointer out; screen recordings usually include it.
 - There are no switches for full-screen video, full-screen games, screen sharing or screen recording, because Windows gives no dependable sign of them. Use **Pause**, or add the app under **Using apps I choose**.
 - Battery saver and Windows presentation mode have not been tested switched on.
 

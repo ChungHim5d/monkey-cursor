@@ -29,7 +29,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_ALL_ACCESS, PAGE_READWRITE};
 use windows_sys::Win32::System::Registry::{
-    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -63,6 +63,7 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetWindowDisplayAffinity, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
     CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetCursorInfo, GetCursorPos, GetMessageW,
     GetSystemMetrics, LoadCursorW, OCR_APPSTARTING, OCR_WAIT, RegisterClassW, ShowWindow, CURSORINFO, CURSOR_SHOWING, HCURSOR, ICONINFO, IDC_APPSTARTING, IDC_WAIT, SW_HIDE, SW_SHOWNOACTIVATE, SetSystemCursor, SetWindowPos, SystemParametersInfoW,
     TranslateMessage, HICON, HWND_TOPMOST, OCR_NORMAL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
@@ -100,6 +101,7 @@ static HOTKEY_TRIED: AtomicBool = AtomicBool::new(false); // RegisterHotKey has 
 static POINTER_DOT: AtomicBool = AtomicBool::new(true); // saved pointer setting: Red dot (true) or My normal pointer (false)
 static FORCE_REPLACE: AtomicBool = AtomicBool::new(false); // --replace test flag
 static FORCE_FALLBACK: AtomicBool = AtomicBool::new(false); // --fallback test flag
+static CAPTURE_FAILED: AtomicBool = AtomicBool::new(false); // Windows refused to change capture exclusion
 static SETTINGS_VER: AtomicU64 = AtomicU64::new(1); // bumped on every settings change so the overlay is told
 static SETTINGS: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 
@@ -116,12 +118,12 @@ struct Settings {
     when_battery: bool,
     when_video: bool, // no switch: nothing tells video apart. Kept so a saved value survives
     when_present: bool,
-    when_shot: bool,
+    in_captures: bool, // show Punch in screenshots and recordings
     when_typing: bool,
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, when_shot: false, when_typing: false, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -151,7 +153,7 @@ fn parse_settings(text: &str) -> Settings {
             "when.battery" => if let Some(b) = flag { s.when_battery = b; },
             "when.video" => if let Some(b) = flag { s.when_video = b; },
             "when.present" => if let Some(b) = flag { s.when_present = b; },
-            "when.shot" => if let Some(b) = flag { s.when_shot = b; },
+            "show.captures" => if let Some(b) = flag { s.in_captures = b; },
             "when.typing" => if let Some(b) = flag { s.when_typing = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
@@ -192,7 +194,7 @@ fn save_settings(s: &Settings) -> bool {
     text.push_str(&format!("when.battery={}\n", s.when_battery as u8));
     text.push_str(&format!("when.video={}\n", s.when_video as u8));
     text.push_str(&format!("when.present={}\n", s.when_present as u8));
-    text.push_str(&format!("when.shot={}\n", s.when_shot as u8));
+    text.push_str(&format!("show.captures={}\n", s.in_captures as u8));
     text.push_str(&format!("when.typing={}\n", s.when_typing as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
@@ -210,7 +212,7 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"when.shot\":{},\"when.typing\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
@@ -218,7 +220,8 @@ fn settings_json(s: &Settings) -> String {
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
         s.when_battery,
         s.when_present,
-        s.when_shot,
+        s.in_captures || !can_exclude(),
+        if !can_exclude() { "old" } else if CAPTURE_FAILED.load(SeqCst) { "failed" } else { "" },
         s.when_typing,
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
@@ -1075,13 +1078,6 @@ fn rules_match(s: &Settings) -> Option<bool> {
             return Some(true);
         }
     }
-    if s.when_shot {
-        match front.as_deref() {
-            Some("snippingtool.exe" | "screenclippinghost.exe") => return Some(true),
-            Some(_) => {}
-            None => unknown = true,
-        }
-    }
     // A key in the last moment; the usual one-second wait then applies.
     let key = LAST_KEY.load(SeqCst);
     if s.when_typing && key != 0 && unsafe { GetTickCount64() }.saturating_sub(key) < 2 * RULES_POLL_MS {
@@ -1298,6 +1294,41 @@ unsafe fn guard_event_window(app: &AppHandle) {
     }
 }
 
+// ---- show Punch in screenshots and recordings: only his own overlay is ever marked ----
+/// Exclusion needs Windows 10 version 2004 (build 19041); older builds would capture a black box.
+fn can_exclude() -> bool {
+    let mut text = [0u16; 16];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    let err = unsafe {
+        RegGetValueW(HKEY_LOCAL_MACHINE, wide("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion").as_ptr(),
+            wide("CurrentBuildNumber").as_ptr(), RRF_RT_REG_SZ, ptr::null_mut(), text.as_mut_ptr().cast(), &mut size)
+    };
+    err == 0 && String::from_utf16_lossy(&text).trim_end_matches('\0').parse::<u32>().is_ok_and(|b| b >= 19041)
+}
+
+/// Marks the overlay and returns whether Punch now shows in captures. If Windows refuses, he is
+/// put back to showing and the answer is what Windows really has.
+fn apply_captures(show: bool) -> bool {
+    let hwnd = OVERLAY_HWND.load(SeqCst) as HWND;
+    if hwnd.is_null() || !can_exclude() {
+        return true;
+    }
+    let ok = unsafe { SetWindowDisplayAffinity(hwnd, if show { WDA_NONE } else { WDA_EXCLUDEFROMCAPTURE }) } != 0;
+    let err = if ok { 0 } else { unsafe { GetLastError() } };
+    CAPTURE_FAILED.store(!ok, SeqCst);
+    let mut shown = show;
+    if !ok {
+        let mut now = WDA_NONE;
+        unsafe {
+            SetWindowDisplayAffinity(hwnd, WDA_NONE);
+            GetWindowDisplayAffinity(hwnd, &mut now);
+        }
+        shown = now == WDA_NONE;
+    }
+    log(&format!("captures: show={show} ok={ok} err={err} shown={shown}"));
+    shown
+}
+
 // ---- settings and welcome windows (one of each; closing them never quits Punch) ----
 fn open_settings(app: &AppHandle) {
     open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 940.0);
@@ -1388,13 +1419,14 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "volume" => s.volume = flag,
             "when.battery" => s.when_battery = flag,
             "when.present" => s.when_present = flag,
-            "when.shot" => s.when_shot = flag,
+            "show.captures" => if can_exclude() { s.in_captures = apply_captures(flag); },
             "when.typing" => s.when_typing = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
         }
-        changed = *s != before;
+        // a failed switch-off leaves the setting as it was, but the window still has to be told why
+        changed = *s != before || (key == "show.captures" && CAPTURE_FAILED.load(SeqCst));
         if changed {
             if !save_settings(&s) {
                 log("settings: applied in memory but save failed");
@@ -1494,6 +1526,14 @@ pub fn run() {
             // tauri returns its own pointer-wrapper HWND; both are a single pointer-sized handle.
             let raw: *mut c_void = unsafe { std::mem::transmute(win.hwnd()?) };
             OVERLAY_HWND.store(raw as isize, SeqCst);
+            {
+                let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+                let shown = apply_captures(s.in_captures);
+                if can_exclude() && shown != s.in_captures {
+                    s.in_captures = shown;
+                    save_settings(&s);
+                }
+            }
             log(&format!("overlay shown on monitor ({l},{t},{w},{h}) click-through; replace={replace}"));
 
             // Tray icon near the clock: full-colour Punch while running, grey eyes shut when

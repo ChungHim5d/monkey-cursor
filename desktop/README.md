@@ -242,14 +242,20 @@ Writes `reports/loading-evidence.log`.
 
 `rules_thread` in `app/src/windows.rs` looks every 200 ms; a match behaves like the tray's
 Pause, and Punch returns 1 s after all matches end. No swap happens while a mouse button is
-held, and a signal that cannot be read changes nothing. Switches: screenshot (Snipping Tool
-in front), presenting
+held, and a signal that cannot be read changes nothing. Switches: presenting
 (PowerPoint slide show or Windows presentation mode), chosen apps, battery saver, typing
 (keyboard Raw Input, header only, registered only while the switch is on).
 
 Left out, no dependable Windows signal: full-screen video, full-screen games, screen sharing, screen recording.
 
 No Mac support. The mouse wheel is not forwarded to the page.
+
+## Show Punch in screenshots and recordings
+
+`apply_captures` in `app/src/windows.rs` sets `SetWindowDisplayAffinity` on the overlay only:
+`WDA_EXCLUDEFROMCAPTURE` when off, `WDA_NONE` when on. It runs when the overlay is created and
+when the switch moves. Below build 19041 it is never called. Saved as `show.captures`; the old
+`when.shot` line is ignored.
 
 ## Update check
 

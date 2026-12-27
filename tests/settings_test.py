@@ -968,7 +968,7 @@ def check_persist():
             click_control(hwnd, "volume"); time.sleep(0.4)
             saved = read_settings(path)
             good = saved == {"pointer": "dot", "size": "medium", "walk.drag": "1", "walk.carry": "1", "walk.hug": "1", "volume": "1",
-                             "when.battery": "1", "when.video": "1", "when.present": "1", "when.shot": "0", "when.typing": "0"} and dt.cursor_state() == "replaced"
+                             "when.battery": "1", "when.video": "1", "when.present": "1", "show.captures": "1", "when.typing": "0"} and dt.cursor_state() == "replaced"
             ok = ok and good
             log(("PASS" if good else "FAIL") + f" switched back and saved={saved} cursor={dt.cursor_state()}")
     finally:
