@@ -45,7 +45,8 @@ if d=$("$P" windows "$pid" 0 0); then say "PASS window beside pointer: $d"; else
 screencapture -x -C "$OUT/after.png"
 if d=$("$P" diff "$OUT/before.png" "$OUT/after.png"); then say "PASS screenshot (desktop visible, something drawn at pointer): $d"
 else say "FAIL screenshot: $d"; fi
-"$P" move -450 -250; sleep 5
+"$P" move -450 -250; sleep 3
+"$P" windows "$pid" -450 -250 | head -1 | sed "s/^/INFO after 3 s: /" | tee -a "$RESULT"; sleep 2
 if d=$("$P" windows "$pid" -450 -250); then say "PASS window follows near the screen edge: $d"; else say "FAIL window follows near the screen edge: $d"; fi
 screencapture -x -C "$OUT/edge.png"
 

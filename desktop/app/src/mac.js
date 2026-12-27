@@ -16,9 +16,6 @@
     if (w) { clearTimeout(w.timer); caf(w.frame); waiting.delete(id); }
   };
   addEventListener('DOMContentLoaded', () => {
-    const style = document.createElement('style');
-    style.textContent = 'html{overflow:hidden}';
-    document.head.appendChild(style);
     // frame() clamps each step to 40 ms; take the real time in those steps so slow frames do not slow him down
     const step = update;
     let at = performance.now();
@@ -35,13 +32,14 @@
       const x = Math.round(pet.x - ROOT[0] - SPOT[0]), y = Math.round(pet.y - ROOT[1] - SPOT[1]);
       if (x !== wx || y !== wy) {
         wx = x; wy = y;
-        // cancels the canvas's own offset, and keeps the click burst in place
-        document.body.style.transform = `translate(${-x}px,${-y}px)`;
+        // cancels the canvas's own offset and keeps the click burst in place. Never move the body:
+        // index.html clips it, which cut Punch off
+        for (const c of document.querySelectorAll('canvas')) c.style.translate = `${-x}px ${-y}px`;
         window.__TAURI__.core.invoke('follow', {x, y}).catch(() => {});
       }
       const busy = Math.hypot(pet.vx, pet.vy) > 5 || pet.walk > .02 || pet.tap < .6 || pet.scroll < HANG || pet.high || pet.set
         || pet.voice < VOICE || pet.dizzy < DAZED || pet.wake < WOKEN || grab || desktopButtons || pet.load;
-      gap = busy ? 0 : pet.rest > .99 ? 90 : 40;   // about 60, 20 and 10 frames a second
+      gap = busy ? 24 : pet.rest > .99 ? 90 : 40;   // about 30, 20 and 10 frames a second: moving the window costs most
       frames++;
       const span = performance.now() - since;
       if (span >= 10000) {

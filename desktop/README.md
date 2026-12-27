@@ -280,7 +280,7 @@ saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
 Mac code is in `app/src/mac.rs` (window, mouse, scroll, volume, menu, quit shortcuts) and
 `app/src/mac.js` (window follows Punch, fewer frames when still or asleep). The overlay is a
-640x560 see-through window that moves with him. The normal arrow is never hidden or
+640x560 see-through window that moves with him, at about 30 frames a second moving, 20 still and 10 asleep. The normal arrow is never hidden or
 replaced: macOS has no public way to swap the system arrow from a background app, and the
 earlier **Try red dot** attempt did not last, so it was removed along with the Mac watcher.
 
