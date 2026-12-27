@@ -19,18 +19,18 @@ nothing and never hides the pointer. Windows crates are `[target.'cfg(windows)'.
     cd desktop
     cargo build --release
 
-Binaries: `desktop/target/release/monkey-cursor-test.exe` and `mc-watch.exe` beside it.
+Binaries: `desktop/target/release/monkey-cursor.exe` and `mc-watch.exe` beside it.
 Rebuild after `index.html` changes (it is embedded at compile time).
 
 ## Run
 
-Double-click `monkey-cursor-test.exe` (or run it from a terminal). A normal double-click
+Double-click `monkey-cursor.exe` (or run it from a terminal). A normal double-click
 now starts in **Red dot** mode (the saved default), with all the same safety checks as
 `--replace`: the normal arrow is replaced (in memory, never saved) only after the separate
 watcher has started, Ctrl+Alt+Shift+M has registered and passive Windows Raw Input mouse
 observation is working. The watcher restores the pointer on Quit, the shortcut, crash,
 freeze or a process-tree kill. If any safety check fails, Punch stays beside the visible
-normal pointer. **Ctrl+Alt+Shift+M** quits; `taskkill /IM monkey-cursor-test.exe` (no `/F`)
+normal pointer. **Ctrl+Alt+Shift+M** quits; `taskkill /IM monkey-cursor.exe` (no `/F`)
 also quits normally.
 
 `--replace` still forces Red dot for tests and `--fallback` forces the safe
@@ -84,7 +84,7 @@ shut and the first item reads **Resume**.
 
 ### Part 1 owner checks by hand
 
-1. Run `monkey-cursor-test.exe --replace`. Find Punch's face in the tray (open the
+1. Run `monkey-cursor.exe --replace`. Find Punch's face in the tray (open the
    hidden icons chevron if needed). Click it: the menu shows Pause, Settings… and Quit
    with Ctrl+Alt+Shift+M.
 2. Click **Pause**: the normal arrow returns at once, Punch disappears, and the tray
@@ -107,8 +107,8 @@ The window is a second Tauri window, built from the approved `docs/app-design.ht
 design in light and dark (it follows Windows; `MC_THEME=light|dark` forces a look for
 screenshots). Top to bottom it has **My pointer** (Red dot default, or My normal pointer),
 **Size** (Small 70%, Medium default, Large 140%), **Walks** (Hug, Drag, Carry; all on by
-default; if all are off he hugs) and **Volume reactions** (on by default). "Start with
-the computer" (installer step) and the "Use my normal pointer when…" switches (part B)
+default; if all are off he hugs) and **Volume reactions** (on by default). **Start with the computer** (off by default). The
+"Use my normal pointer when…" switches (part B)
 are left out.
 
 - Every change applies at once and is saved immediately; there is no Save button.
@@ -123,7 +123,7 @@ are left out.
 
 ### Part 3A owner checks by hand
 
-1. Double-click `monkey-cursor-test.exe` straight from Explorer (no shortcut flags): the
+1. Double-click `monkey-cursor.exe` straight from Explorer (no shortcut flags): the
    red dot pointer replaces the arrow and Punch follows it; the tray icon is there.
 2. Tray → **Settings…**: the Settings window appears in your Windows light or dark look.
    Click **Settings…** again: no second window appears.
@@ -142,10 +142,10 @@ are left out.
 
 ### Try this round (about 3 minutes)
 
-1. Double-click `monkey-cursor-test.exe`. Hover a text box, a web link and a window edge: you
+1. Double-click `monkey-cursor.exe`. Hover a text box, a web link and a window edge: you
    see Windows' I-beam, hand and resize arrows. On plain space you see the red dot.
 2. Settings → **Large**. Walk, shake, scroll and drag left and right: nothing is cut off.
-3. Resource Monitor → CPU → right-click `monkey-cursor-test.exe` → **Suspend Process**, wait
+3. Resource Monitor → CPU → right-click `monkey-cursor.exe` → **Suspend Process**, wait
    2 s (normal arrow returns), then **Resume Process**. Open Settings: it says
    "Restart Monkey Cursor to use the red dot again." Quit and start it again: the dot is back.
 
@@ -156,17 +156,17 @@ screenshots `reports/settings-app-light.png` and `reports/settings-app-dark.png`
 
 ## Owner checks still to do by hand
 
-1. Double-click `monkey-cursor-test.exe`: the normal arrow stays visible; Punch follows
+1. Double-click `monkey-cursor.exe`: the normal arrow stays visible; Punch follows
    beside it. Click a button in another app: the click lands. Press Ctrl+Alt+Shift+M to quit.
-2. Run `monkey-cursor-test.exe --replace`: the arrow disappears and Punch is the pointer.
+2. Run `monkey-cursor.exe --replace`: the arrow disappears and Punch is the pointer.
    Press Ctrl+Alt+Shift+M: the normal arrow is back at once.
-3. With `--replace` running, open Task Manager, find *Monkey Cursor Test* (or
-   `monkey-cursor-test.exe`), right-click **End task** (and once also try **End task** on the
+3. With `--replace` running, open Task Manager, find *Monkey Cursor* (or
+   `monkey-cursor.exe`), right-click **End task** (and once also try **End task** on the
    app group / `taskkill /PID <punch> /T /F` in a terminal). Time until the normal arrow is
    back: must be 2 s or less. The separate `mc-watch.exe` survives the process-tree kill,
    restores the arrow and then exits by itself.
 4. Freeze check with `--replace`: in **Resource Monitor** (search "Resource Monitor" in
-   Start), CPU tab, right-click `monkey-cursor-test.exe` and choose **Suspend Process**
+   Start), CPU tab, right-click `monkey-cursor.exe` and choose **Suspend Process**
    (Windows 11 Task Manager has no Suspend item). Within about 2 s the arrow must come
    back while Punch is still listed. Choose **Resume Process**: Punch stays beside the
    normal arrow and does not hide it again. Quit with Ctrl+Alt+Shift+M.
@@ -223,7 +223,7 @@ changes until Resume.
 
 ### Part 2 owner checks by hand
 
-1. Run `monkey-cursor-test.exe --replace`. Hold down the keyboard's volume-up key for
+1. Run `monkey-cursor.exe --replace`. Hold down the keyboard's volume-up key for
    about a second: Punch should react once (the "OOH OOH AAAH!" call) and finish shortly
    after you let go, not restart for every step. Hold volume-down the same way ("ooh ooh
    aah…").
@@ -264,7 +264,7 @@ window: scrolling still goes straight to the app under the pointer. Sideways whe
 
 ### Part 2 owner checks by hand
 
-1. Run `monkey-cursor-test.exe --replace`. Open a long page (browser or document), put
+1. Run `monkey-cursor.exe --replace`. Open a long page (browser or document), put
    the mouse over it and roll the wheel slowly then continuously: the page scrolls
    normally and immediately, while Punch climbs the vine in one continuous climb. Check
    the page does not stutter or miss wheel steps.
@@ -306,7 +306,7 @@ intercepted, and the real drag/drop is never blocked, delayed or changed.
 
 ### Part 2 owner checks by hand
 
-1. Run `monkey-cursor-test.exe --replace`. Drag a file from Desktop/Explorer to a folder
+1. Run `monkey-cursor.exe --replace`. Drag a file from Desktop/Explorer to a folder
    (test copies only): the file lands where you drop it, while Punch shows the drag pose
    (hand on the dot, toy dragged along, no file drawn).
 2. Drag to select text, drag a window by its title bar and drag a slider: each works
@@ -346,7 +346,7 @@ Coverage for those cases is unverified.
 
 ### Part 2 owner checks by hand
 
-1. Run `monkey-cursor-test.exe`. Open an app that shows Windows' standard spinner or
+1. Run `monkey-cursor.exe`. Open an app that shows Windows' standard spinner or
    working-in-background pointer. After about 0.3 s of that feedback, the loading ring
    should appear with Punch jogging inside it and the toy on his back. Repeat with
    `--replace` to try the red dot.
@@ -366,6 +366,14 @@ Writes `reports/loading-evidence.log`.
 
 ## What this build does not do yet
 
-No "Use my normal pointer when…" switches (part 3 part B), no welcome screen (part 4),
-no installer or start-with-computer (part 5), no update check (part 6) and no Mac
+No "Use my normal pointer when…" switches (part 3 part B),
+no update check (part 6) and no Mac
 support. The mouse wheel is not forwarded to the page.
+
+## Installer (current user, no administrator prompt)
+
+After `cargo build --release`, run NSIS's `makensis installer.nsi` in `desktop/`. It writes
+`target/release/Monkey-Cursor-Setup-0.1.0.exe`, which installs to
+`%LOCALAPPDATA%\Programs\Monkey Cursor`. Settings → **Start with the computer** (off by default) adds
+this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
+saved settings in `%APPDATA%\MonkeyCursor` are kept.

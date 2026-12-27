@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "desktop" / "target" / "release"
-PUNCH = BIN / "monkey-cursor-test.exe"
+PUNCH = BIN / "monkey-cursor.exe"
 OUT = Path(os.environ.get("MC_TEST_LOG", ROOT / "reports" / "desktop-evidence.log"))
 
 user32, gdi32, kernel32, ntdll, psapi = (ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32,
@@ -459,7 +459,7 @@ class Punch:
     def close(self):
         # ordinary quit path: WM_CLOSE to the overlay (same as taskkill without /F)
         if self.alive():
-            h = find_window("Monkey Cursor Test")
+            h = find_window("Monkey Cursor")
             if h:
                 user32.PostMessageW(h, 0x0010, 0, 0)
             try:
@@ -1480,7 +1480,7 @@ def check_quit():
             return False
         time.sleep(0.3)
         log(f"before quit cursor={cursor_state()}")
-        h = find_window("Monkey Cursor Test")
+        h = find_window("Monkey Cursor")
         user32.PostMessageW(h, 0x0010, 0, 0)
         dt = wait_state("normal", 3.0)
         punch.p.wait(3)
@@ -1720,7 +1720,7 @@ if __name__ == "__main__":
     results = {}
     original = wt.POINT()
     live = any(name not in ("bridge", "chase") for name in names)
-    if live and (not user32.GetCursorPos(ctypes.byref(original)) or find_window("Monkey Cursor Test")):
+    if live and (not user32.GetCursorPos(ctypes.byref(original)) or find_window("Monkey Cursor")):
         log("FAIL preflight: an interactive desktop with no existing Monkey Cursor instance is required")
         sys.exit(1)
     try:

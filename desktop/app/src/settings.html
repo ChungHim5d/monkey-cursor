@@ -130,7 +130,7 @@
   html[data-theme="light"] .app.settings{--card:#fff;--ink:#2f3b25;--soft:#5b6a4e;--pick:#bd5210;--line:#dfe6d9;--bar:#f1f5ed;--off:#6b7464;--on:#4a7430;--tint:#fdeee2;color-scheme:light}
   .app .title{cursor:default;user-select:none}
   /* short screens: the window is clamped to the work area and only the panes scroll, so the title and X stay put */
-  @media (max-height:880px){
+  @media (max-height:936px){
     .app.settings{display:flex;flex-direction:column;height:100vh}
     .app.settings .panes{flex:1;min-height:0;overflow:auto;align-content:start}
   }
@@ -188,6 +188,7 @@
         <div class="tiles walks" role="group" aria-labelledby="h-walks"><label class="tile"><span class="pic" style="width:43px;height:63px;background-image:var(--hug)"></span><span><input type="checkbox" role="switch" id="walk-hug" data-walk="hug" checked>Hug</span></label><label class="tile"><span class="pic" style="width:114px;height:62px;background-image:var(--drag)"></span><span><input type="checkbox" role="switch" id="walk-drag" data-walk="drag" checked>Drag</span></label><label class="tile"><span class="pic" style="width:72px;height:62px;background-image:var(--carry)"></span><span><input type="checkbox" role="switch" id="walk-carry" data-walk="carry" checked>Carry</span></label></div>
         <p class="need-walk" role="status">Switch one on! Until then he hugs his toy.</p>
           <label class="row"><span>Volume reactions<small>Louder? OOH OOH AAAH! Muted? He covers his mouth.</small></span><input type="checkbox" role="switch" id="volume" checked></label>
+          <label class="row"><span>Start with the computer</span><input type="checkbox" role="switch" id="autostart"></label>
       </div>
     </div>
   </section>
@@ -207,6 +208,7 @@
     for (const v of ['small', 'medium', 'large']) $('#size-' + v).checked = s.size === v;
     for (const w of ['hug', 'drag', 'carry']) $('#walk-' + w).checked = !!(s.walks && s.walks[w]);
     $('#volume').checked = !!s.volume;
+    $('#autostart').checked = !!s.autostart;
     $('#mine-note').textContent = s.blocked ? 'Restart Monkey Cursor to use the red dot again.' : note;
   }
   function send(key, value) {
@@ -217,6 +219,7 @@
   all('input[name=size]').forEach(el => el.addEventListener('change', () => { if (el.checked) send('size', el.value); }));
   all('[data-walk]').forEach(el => el.addEventListener('change', () => send('walk.' + el.dataset.walk, String(el.checked))));
   $('#volume').addEventListener('change', e => send('volume', String(e.target.checked)));
+  $('#autostart').addEventListener('change', e => send('autostart', String(e.target.checked)));
   $('#close').addEventListener('click', () => invoke && invoke('settings_close'));
   $('.title').addEventListener('mousedown', e => { if (e.target.id !== 'close' && e.button === 0 && invoke) invoke('settings_drag'); });
   const refresh = () => invoke('get_settings').then(r => show(JSON.parse(r))).catch(() => {});

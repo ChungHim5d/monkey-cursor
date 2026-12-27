@@ -28,6 +28,9 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, FILE_MAP_ALL_ACCESS, PAGE_READWRITE};
+use windows_sys::Win32::System::Registry::{
+    RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, WaitForSingleObject};
 use windows_sys::Win32::UI::HiDpi::GetDpiForMonitor;
@@ -170,10 +173,10 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"blocked\":{}}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{}}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
-        s.walk_drag, s.walk_carry, s.walk_hug, s.volume,
+        s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
         // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
     )
@@ -224,6 +227,32 @@ fn log(msg: &str) {
             let _ = writeln!(f, "[punch {}] {msg}", unsafe { GetTickCount64() });
         }
     }
+}
+
+// ---- start with the computer: this user's Run key is the only record, so it is off until switched on ----
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_NAME: &str = "Monkey Cursor"; // installer.nsi removes this value on uninstall
+
+fn autostart() -> bool {
+    let ok = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, wide(RUN_KEY).as_ptr(), wide(RUN_NAME).as_ptr(), RRF_RT_REG_SZ,
+            ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
+    };
+    ok == 0
+}
+
+fn set_autostart(on: bool) {
+    let (key, name) = (wide(RUN_KEY), wide(RUN_NAME));
+    let err = unsafe {
+        if on {
+            let Ok(exe) = std::env::current_exe() else { return };
+            let cmd = wide(&format!("\"{}\"", exe.display()));
+            RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, cmd.as_ptr().cast(), (cmd.len() * 2) as u32)
+        } else {
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr())
+        }
+    };
+    log(&format!("start with the computer: on={on} err={err}"));
 }
 
 // ---- pointer replacement (system cursors replaced in memory, never persisted) ----
@@ -934,7 +963,7 @@ fn tray_quit(app: &AppHandle) {
 
 // ---- settings and welcome windows (one of each; closing them never quits Punch) ----
 fn open_settings(app: &AppHandle) {
-    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 884.0);
+    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 940.0);
 }
 
 /// First launch only: marked as shown straight away, so it never opens twice.
@@ -999,6 +1028,10 @@ fn get_settings() -> String {
 
 #[tauri::command]
 fn set_setting(app: AppHandle, key: String, value: String) -> String {
+    if key == "autostart" {
+        set_autostart(value == "true");
+        return settings_json(&current_settings());
+    }
     let mut pointer: Option<bool> = None;
     let changed: bool;
     let snapshot: Settings;
@@ -1101,7 +1134,7 @@ pub fn run() {
         .setup(move |app| {
             let (_, _, l, t, w, h, _) = unsafe { read_cursor() };
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Monkey Cursor Test")
+                .title("Monkey Cursor")
                 .inner_size(400.0, 300.0)
                 .decorations(false)
                 .transparent(true)
@@ -1181,7 +1214,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to build Monkey Cursor Test");
+        .expect("failed to build Monkey Cursor");
 
     app.run(|_app, event| match event {
         RunEvent::ExitRequested { .. } | RunEvent::Exit => {

@@ -43,7 +43,7 @@ MF_BYPOSITION = 0x0400
 WM_CLOSE = 0x0010
 WM_COMMAND = 0x0111
 IDOK = 1
-TITLE = "Monkey Cursor Test"
+TITLE = "Monkey Cursor"
 EXPECTED_RUN = ["Pause", "Settings…", "", "Quit\tCtrl+Alt+Shift+M"]
 EXPECTED_PAUSED = ["Resume", "Settings…", "", "Quit\tCtrl+Alt+Shift+M"]
 

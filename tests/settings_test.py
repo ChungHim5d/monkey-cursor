@@ -39,7 +39,7 @@ def _boxes():
     from playwright.sync_api import sync_playwright
     _PLAY = sync_playwright().start()
     b = _PLAY.chromium.launch()
-    pg = b.new_page(viewport={"width": 920, "height": 884})
+    pg = b.new_page(viewport={"width": 920, "height": 940})
     pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
     pg.wait_for_timeout(150)
     out = {}
@@ -428,7 +428,7 @@ def check_blocked():
         b = pw.chromium.launch()
         seen = {}
         for blocked in (False, True):
-            pg = b.new_page(viewport={"width": 920, "height": 884})
+            pg = b.new_page(viewport={"width": 920, "height": 940})
             pg.add_init_script("window.__TAURI__ = {core: {invoke: () => Promise.resolve(JSON.stringify({pointer: 'dot', size: 'medium', "
                                "walks: {drag: true, carry: true, hug: true}, volume: true, blocked: %s}))}};" % str(blocked).lower())
             pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
@@ -557,7 +557,7 @@ def check_shots():
             pd.goto(design); pd.wait_for_timeout(150)
             if theme == "dark":
                 pd.locator("#look-dark").check(); pd.wait_for_timeout(100)
-            po = b.new_page(viewport={"width": 920, "height": 884}, color_scheme=theme)
+            po = b.new_page(viewport={"width": 920, "height": 940}, color_scheme=theme)
             po.goto(ours + f"?theme={theme}"); po.wait_for_timeout(150)
             # texts kept / left out
             dtext = pd.locator(".settings").inner_text()
@@ -565,7 +565,7 @@ def check_shots():
             kept = ["My pointer", "Red dot", "My normal pointer", "Size", "Small", "Medium", "Large", "Walks", "Hug", "Drag", "Carry",
                     "Volume reactions", "Switch one on! Until then he hugs his toy.", "Chunky"]
             missing = [t for t in kept if t in dtext and t not in otext and t != "Chunky"]
-            left_out = [t for t in ("Start with the computer", "Use my normal pointer when", "Playing a full-screen game", "Typing", "On battery saver") if t in otext]
+            left_out = [t for t in ("Use my normal pointer when", "Playing a full-screen game", "Typing", "On battery saver") if t in otext]
             # computed style comparison of the same elements
             js = """() => {
               const pick = s => document.querySelector(s);
@@ -1276,7 +1276,7 @@ if __name__ == "__main__":
     names = list(TESTS) if which == "all" else which.split(",")
     results = {}
     original = wt.POINT()
-    live = not user32.GetCursorPos(ctypes.byref(original)) or dt.find_window("Monkey Cursor Test")
+    live = not user32.GetCursorPos(ctypes.byref(original)) or dt.find_window("Monkey Cursor")
     if live:
         log("FAIL preflight: an interactive desktop with no existing Monkey Cursor instance is required")
         sys.exit(1)

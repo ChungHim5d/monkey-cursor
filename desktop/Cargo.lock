@@ -1650,7 +1650,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "monkey-cursor-test"
+name = "monkey-cursor"
 version = "0.1.0"
 dependencies = [
  "tauri",

@@ -19,7 +19,7 @@ user32, kernel32 = dt.user32, dt.kernel32
 BUILD = Path(os.environ.get("MC_SCROLL_BIN", str(ROOT / "desktop" / "target" / "release")))
 if BUILD:
     dt.BIN = BUILD
-    dt.PUNCH = BUILD / "monkey-cursor-test.exe"
+    dt.PUNCH = BUILD / "monkey-cursor.exe"
 REPORTS = ROOT / "reports"
 MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL = 0x0800, 0x1000
 WM_MOUSEWHEEL, WM_MOUSEHWHEEL = 0x020A, 0x020E
