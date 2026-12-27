@@ -276,7 +276,7 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.3)
+## Mac test build (1.2.4)
 
 Mac code is in `app/src/mac.rs` (window, mouse, scroll, volume, menu, quit shortcuts) and
 `app/src/mac.js` (window follows Punch, fewer frames when still or asleep). The overlay is a
@@ -288,6 +288,6 @@ Build and package (needs a Mac with Rust; one universal DMG, ad-hoc signing only
 
     sh desktop/mac-release.sh
 
-Writes `desktop/dist/Monkey-Cursor-1.2.3-universal.dmg`. The `mac-test` branch builds it and
+Writes `desktop/dist/Monkey-Cursor-1.2.4-universal.dmg`. The `mac-test` branch builds it and
 opens it on GitHub's Mac runners (`.github/workflows/mac-test.yml`, `tests/mac_app_test.sh`).
 Tester steps: `desktop/MAC-TESTER-GUIDE.md`. Speed on a real Mac is not verified.

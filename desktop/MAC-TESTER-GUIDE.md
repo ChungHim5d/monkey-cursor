@@ -1,11 +1,11 @@
-# Monkey Cursor on Mac: tester guide (1.2.3 test build)
+# Monkey Cursor on Mac: tester guide (1.2.4 test build)
 
 This is an unsigned test build. It is not signed or notarised by Apple, so macOS will warn
 the first time. Punch sits beside your normal arrow; the arrow is never hidden or replaced.
 
 ## Open the app (unsigned)
 
-1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.3-universal.dmg`, open it and
+1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.4-universal.dmg`, open it and
    drag **Monkey Cursor** to Applications.
 2. Double-click it. macOS blocks it; click **Done**. Then open **System Settings → Privacy &
    Security**, scroll down to the message about Monkey Cursor, click **Open Anyway** and

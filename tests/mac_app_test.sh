@@ -37,7 +37,7 @@ fi
 install "$DMG" || { say "FAIL copying the app out of the DMG"; exit 1; }
 rm -f "$LOG"; "$P" move 0 0; sleep 2
 open "$APP" || say "FAIL open"
-sleep 8; cpu "1.2.3 (after)"
+sleep 8; cpu "1.2.4 (after)"
 "$P" wiggle 4; "$P" move 0 0; sleep 8
 expect "still running after 60 s" 1
 pid="$(pgrep -x monkey-cursor | head -1)"

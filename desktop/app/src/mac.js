@@ -15,6 +15,11 @@
     const w = waiting.get(id);
     if (w) { clearTimeout(w.timer); caf(w.frame); waiting.delete(id); }
   };
+  // WebKit still sends real mouse events as the window moves under the pointer, in window
+  // coordinates, which sent Punch to the wrong place. Only bridge.js's own events may pass.
+  for (const type of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel']) {
+    addEventListener(type, e => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+  }
   addEventListener('DOMContentLoaded', () => {
     // frame() clamps each step to 40 ms; take the real time in those steps so slow frames do not slow him down
     const step = update;

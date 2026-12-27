@@ -1,4 +1,4 @@
-// All macOS code for Monkey Cursor (1.2.3 test build).
+// All macOS code for Monkey Cursor (1.2.4 test build).
 //
 // The arrow is never hidden or replaced: Punch sits beside it. The overlay is a small
 // see-through window, the size of Punch's canvas, that moves with him (a full-screen one
@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn version_and_update_comparison() {
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
-        assert_eq!(newer_release("{\"tag_name\": \"v1.2.3\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.2.4\"}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.1.0\"}"), None);
         assert_eq!(newer_release("{}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.10.0\"}"), Some("1.10.0".into()));

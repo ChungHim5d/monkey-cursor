@@ -309,7 +309,7 @@ fn set_autostart(on: bool) {
 const RELEASES_API: &str = "https://api.github.com/repos/ChungHim5d/monkey-cursor/releases/latest";
 const RELEASES_PAGE: &str = "https://github.com/ChungHim5d/monkey-cursor/releases/latest";
 
-/// "v1.2.3" as numbers, so 0.10.0 is newer than 0.9.0. None for anything else.
+/// "v1.2.4" as numbers, so 0.10.0 is newer than 0.9.0. None for anything else.
 fn version(v: &str) -> Option<Vec<u32>> {
     v.trim().trim_start_matches('v').split('.').map(|n| n.parse().ok()).collect()
 }
@@ -1816,7 +1816,7 @@ mod tests {
     #[test]
     fn version_and_update_status_fields() {
         let j = settings_json(&Settings::DEFAULT);
-        assert!(j.contains("\"version\":\"1.2.3\""), "{j}");
+        assert!(j.contains("\"version\":\"1.2.4\""), "{j}");
         assert!(j.contains("\"update.auto\":true"), "{j}");
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);

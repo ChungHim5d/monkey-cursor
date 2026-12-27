@@ -29,9 +29,9 @@ jobs:
         run: shasum -a 256 desktop/dist/*.dmg | tee desktop/dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.3
+          name: mac-test-1.2.4
           path: |
-            desktop/dist/Monkey-Cursor-1.2.3-universal.dmg
+            desktop/dist/Monkey-Cursor-1.2.4-universal.dmg
             desktop/dist/SHA256SUMS.txt
 
   open-app:
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: mac-test-1.2.3
+          name: mac-test-1.2.4
           path: dl
       - name: Fetch 1.2.1 for comparison
         continue-on-error: true
@@ -54,7 +54,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh run download 52126779539 -n mac-test-1.2.1 -D old
       - name: Open the app from the DMG
-        run: sh tests/mac_app_test.sh dl/Monkey-Cursor-1.2.3-universal.dmg out "$(ls old/*.dmg 2>/dev/null)"
+        run: sh tests/mac_app_test.sh dl/Monkey-Cursor-1.2.4-universal.dmg out "$(ls old/*.dmg 2>/dev/null)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
