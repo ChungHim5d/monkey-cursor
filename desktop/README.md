@@ -92,9 +92,8 @@ The window is a second Tauri window, built from the approved `docs/app-design.ht
 design in light and dark (it follows Windows; `MC_THEME=light|dark` forces a look for
 screenshots). Top to bottom it has **My pointer** (Red dot default, or My normal pointer),
 **Size** (Small 70%, Medium default, Large 140%), **Walks** (Hug, Drag, Carry; all on by
-default; if all are off he hugs) and **Volume reactions** (on by default). **Start with the computer** (off by default). The
-"Use my normal pointer when…" switches (part B)
-are left out.
+default; if all are off he hugs) and **Volume reactions** (on by default). **Start with the computer** (off by default). See "Use my normal
+pointer when…" below.
 
 - Every change applies at once and is saved immediately; there is no Save button.
 - **My pointer → My normal pointer** restores the normal pointer at once; Punch stays
@@ -239,11 +238,18 @@ and checks of the rendered ring on screen.
 
 Writes `reports/loading-evidence.log`.
 
-## What this build does not do yet
+## Use my normal pointer when…
 
-No "Use my normal pointer when…" switches (part 3 part B),
-no Mac
-support. The mouse wheel is not forwarded to the page.
+`rules_thread` in `app/src/windows.rs` looks every 200 ms; a match behaves like the tray's
+Pause, and Punch returns 1 s after all matches end. No swap happens while a mouse button is
+held, and a signal that cannot be read changes nothing. Switches: screenshot (Snipping Tool
+in front), full-screen video (a listed browser or player fills the screen), presenting
+(PowerPoint slide show or Windows presentation mode), chosen apps, battery saver, typing
+(keyboard Raw Input, header only, registered only while the switch is on).
+
+Left out, no dependable Windows signal: full-screen games, screen sharing, screen recording.
+
+No Mac support. The mouse wheel is not forwarded to the page.
 
 ## Update check
 
@@ -255,7 +261,7 @@ version shows a dialog: **Download** opens the release page, **Later** closes it
 
 `python desktop/release.py` builds the programs without private paths, checks them
 (`tests/check_paths.py`) and runs NSIS. It writes
-`target/release/Monkey-Cursor-Setup-1.0.0.exe`, which installs to
+`target/release/Monkey-Cursor-Setup-1.1.0.exe`, which installs to
 `%LOCALAPPDATA%\Programs\Monkey Cursor`. Settings → **Start with the computer** (off by default) adds
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.

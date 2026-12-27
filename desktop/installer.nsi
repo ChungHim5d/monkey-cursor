@@ -3,7 +3,7 @@
 Unicode true
 !include MUI2.nsh
 !define NAME "Monkey Cursor"
-!define VERSION "1.0.0"
+!define VERSION "1.1.0"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
