@@ -21,9 +21,9 @@ use core_foundation::base::TCFType;
 use core_foundation::boolean::CFBoolean;
 use core_foundation::string::CFString;
 use objc2::rc::Retained;
-use objc2::AnyThread;
+use objc2::{AnyThread, MainThreadMarker};
 use objc2_app_kit::{
-    NSCursor, NSEvent, NSEventMask, NSImage, NSBitmapImageRep, NSColor, NSDeviceRGBColorSpace, NSWindow,
+    NSCursor, NSApplication, NSEvent, NSEventMask, NSImage, NSBitmapImageRep, NSColor, NSDeviceRGBColorSpace, NSWindow,
     NSWindowCollectionBehavior, NSScreenSaverWindowLevel,
 };
 use objc2_foundation::{NSPoint, NSSize};
@@ -189,11 +189,21 @@ fn allow_background_cursor() -> bool {
 
 static RED_PTR: AtomicU64 = AtomicU64::new(0); // address of the dot NSCursor we set (kept alive)
 
-#[allow(deprecated)] // currentSystemCursor is the only public way to confirm what macOS shows
+/// Raw AppKit calls, null-checked: a missing cursor (for example with no window server)
+/// returns null instead of panicking, so the normal pointer path can never crash Punch.
+unsafe fn arrow_ptr() -> *mut NSCursor {
+    objc2::msg_send![objc2::class!(NSCursor), arrowCursor]
+}
+unsafe fn system_cursor_ptr() -> *mut NSCursor {
+    objc2::msg_send![objc2::class!(NSCursor), currentSystemCursor]
+}
+unsafe fn set_cursor_ptr(p: *mut NSCursor) {
+    let _: () = objc2::msg_send![p, set];
+}
+
+/// True while macOS reports the cursor at `addr` as the one currently shown.
 fn showing(addr: usize) -> bool {
-    NSCursor::currentSystemCursor()
-        .map(|c| Retained::as_ptr(&c) as *const NSCursor as usize == addr)
-        .unwrap_or(false)
+    addr != 0 && unsafe { system_cursor_ptr() as usize == addr }
 }
 
 /// Builds the 32x32 red-dot system cursor (white ring, #c95a12 centre, centre hotspot) as an
@@ -252,7 +262,7 @@ fn set_red_dot() -> bool {
     }
     let Some(cur) = make_dot_cursor() else { return false; };
     let addr = Retained::as_ptr(&cur) as *const NSCursor as usize;
-    cur.set();
+    unsafe { set_cursor_ptr(addr as *mut NSCursor) };
     std::mem::forget(cur); // kept alive for as long as it may be the system cursor
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(20));
@@ -268,9 +278,12 @@ fn set_red_dot() -> bool {
 /// Puts the normal arrow back and confirms it, trying briefly.
 fn restore_arrow() -> bool {
     let _ = allow_background_cursor();
-    let arrow = NSCursor::arrowCursor();
-    let addr = Retained::as_ptr(&arrow) as *const NSCursor as usize;
-    arrow.set();
+    let arrow = unsafe { arrow_ptr() };
+    if arrow.is_null() {
+        return false;
+    }
+    let addr = arrow as usize;
+    unsafe { set_cursor_ptr(arrow) };
     let mut ok = false;
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(20));
@@ -705,20 +718,23 @@ fn spawn_watcher() {
 
 /// Self-test for the Mac runner: tries the red dot, checks macOS reports it, restores the
 /// arrow, checks that too, and prints one line per result. Exits 0 only if both confirm.
-#[allow(deprecated)]
 fn self_test() -> ! {
     let _ = START.set(Instant::now());
-    let before = NSCursor::currentSystemCursor();
-    log(&format!("self-test: start current={:?}", before.is_some()));
+    // Give AppKit a normal application connection first, as the real app does.
+    let _mtm = MainThreadMarker::new();
+    if let Some(mtm) = _mtm {
+        let _ = NSApplication::sharedApplication(mtm);
+    }
+    let arrow = unsafe { arrow_ptr() };
+    let before = unsafe { system_cursor_ptr() };
+    log(&format!("self-test: arrow_ptr_null={} current_null={}", arrow.is_null(), before.is_null()));
     let set = set_red_dot();
     let restored = restore_arrow();
-    let arrow = NSCursor::arrowCursor();
-    let now_is_arrow = showing(Retained::as_ptr(&arrow) as *const NSCursor as usize);
+    let now_is_arrow = !arrow.is_null() && unsafe { system_cursor_ptr() == arrow };
     {
         use std::io::Write;
         let mut out = std::io::stdout();
-        let _ = writeln!(out, "SET_RED_DOT={set}");
-        let _ = writeln!(out, "RESTORED={restored} ARROW_SHOWING={now_is_arrow}");
+        let _ = writeln!(out, "ARROW_NULL={} SET_RED_DOT={set} RESTORED={restored} ARROW_SHOWING={now_is_arrow}", arrow.is_null());
         let _ = out.flush();
     }
     std::process::exit(if set && restored && now_is_arrow { 0 } else { 1 });

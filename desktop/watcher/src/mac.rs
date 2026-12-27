@@ -65,18 +65,28 @@ fn allow_background_cursor() -> bool {
     }
 }
 
+/// Raw AppKit calls, null-checked so a missing cursor (for example no window server) never
+/// panics; the watcher simply retries.
+unsafe fn arrow_ptr() -> *mut NSCursor {
+    objc2::msg_send![objc2::class!(NSCursor), arrowCursor]
+}
+unsafe fn system_cursor_ptr() -> *mut NSCursor {
+    objc2::msg_send![objc2::class!(NSCursor), currentSystemCursor]
+}
+
 /// Puts the normal arrow back. True once macOS reports the arrow is the current cursor.
-#[allow(deprecated)] // currentSystemCursor is the only public way to confirm the arrow is shown
 fn restore() -> bool {
     let _ = allow_background_cursor();
-    let arrow = NSCursor::arrowCursor();
-    arrow.set();
+    let arrow = unsafe { arrow_ptr() };
+    if arrow.is_null() {
+        return false;
+    }
+    unsafe {
+        let _: () = objc2::msg_send![arrow, set];
+    }
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(20));
-        let ok = NSCursor::currentSystemCursor()
-            .map(|c| objc2::rc::Retained::as_ptr(&c) == objc2::rc::Retained::as_ptr(&arrow))
-            .unwrap_or(false);
-        if ok {
+        if unsafe { system_cursor_ptr() == arrow } {
             return true;
         }
     }
