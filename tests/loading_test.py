@@ -177,9 +177,9 @@ def setup(tag, replace=True):
         ok = dt.start_replace(p)
     time.sleep(0.4)
     win.set_mode("arrow", x, y)
-    # Allow any Windows launch feedback from starting Punch to clear before measuring.
+    # Windows shows its busy pointer for about 5.5 s after launching Punch; let that pass first.
     p.loading_baseline = 0
-    end = time.perf_counter() + 5
+    end = time.perf_counter() + 12
     while time.perf_counter() < end:
         if cursor_handle() == CURSOR_HANDLES["arrow"] and len(notes(p, "start")) == len(notes(p, "end")):
             break
@@ -187,6 +187,7 @@ def setup(tag, replace=True):
     else:
         log(f"FAIL setup: stock arrow did not settle; cursor={cursor_handle()!r}")
         ok = False
+    time.sleep(0.8)  # let that launch ring finish closing
     p.loading_baseline = len(p.lines())
     return win, p, ok, x, y
 
