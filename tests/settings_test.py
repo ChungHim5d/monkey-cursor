@@ -234,7 +234,7 @@ def check_window():
         while time.perf_counter() < end and dt.find_window(SETTINGS_TITLE):
             time.sleep(0.05)
         closed = dt.find_window(SETTINGS_TITLE) is None
-        good = closed and p.alive() and dt.cursor_state() == "replaced" and p.wait_log("settings: closed by its X", 2) is not None
+        good = closed and p.alive() and dt.cursor_state() == "replaced" and p.wait_log("settings: closed;", 2) is not None
         ok = ok and good
         log(("PASS" if good else "FAIL") + f" close X: window gone={closed} Punch alive={p.alive()} pointer replaced={dt.cursor_state() == 'replaced'}")
     finally:
@@ -565,7 +565,7 @@ def check_shots():
             kept = ["My pointer", "Red dot", "My normal pointer", "Size", "Small", "Medium", "Large", "Walks", "Hug", "Drag", "Carry",
                     "Volume reactions", "Switch one on! Until then he hugs his toy.", "Chunky"]
             missing = [t for t in kept if t in dtext and t not in otext and t != "Chunky"]
-            left_out = [t for t in ("Use my normal pointer when", "Playing a full-screen game", "Typing", "On battery saver") if t in otext]
+            left_out = [t for t in ("Playing a full-screen game", "Full-screen video", "Screen sharing") if t in otext]
             # computed style comparison of the same elements
             js = """() => {
               const pick = s => document.querySelector(s);
@@ -607,13 +607,13 @@ def switch_on(img, hwnd, key):
     """Green when ON, grey when OFF, read from the switch background pixels on screen."""
     dpr = client_rect(hwnd)[4]
     bx, by, bw, bh = _boxes()[key]
-    best = -999
-    for fy in (.15, .3, .7, .85):
-        for fx in (.06, .12, .2, .8, .88, .94):
-            for oy in (-6, -3, 0, 3, 6):
-                r, g, b = color_near(img, bx + bw * fx, by + bh * fy + oy, dpr, 0)
-                best = max(best, g - b)
-    return best > 25, best
+    greens = []
+    for fy in (.2, .35, .5, .65, .8):
+        for fx in (.1, .2, .3, .4, .5, .6, .7, .8, .9):
+            r, g, b = color_near(img, bx + bw * fx, by + bh * fy, dpr, 0)
+            greens.append(g - b)
+    mid = sorted(greens)[len(greens) // 2]  # the knob and its green leaf cover less than half
+    return mid > 25, mid
 
 
 def wait_log(p, needle, timeout=4.0):
@@ -967,7 +967,8 @@ def check_persist():
             click_control(hwnd, "walk-carry"); time.sleep(0.2)
             click_control(hwnd, "volume"); time.sleep(0.4)
             saved = read_settings(path)
-            good = saved == {"pointer": "dot", "size": "medium", "walk.drag": "1", "walk.carry": "1", "walk.hug": "1", "volume": "1"} and dt.cursor_state() == "replaced"
+            good = saved == {"pointer": "dot", "size": "medium", "walk.drag": "1", "walk.carry": "1", "walk.hug": "1", "volume": "1",
+                             "when.battery": "1", "when.video": "1", "when.present": "1", "when.shot": "0", "when.typing": "0"} and dt.cursor_state() == "replaced"
             ok = ok and good
             log(("PASS" if good else "FAIL") + f" switched back and saved={saved} cursor={dt.cursor_state()}")
     finally:
