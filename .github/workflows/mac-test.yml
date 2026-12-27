@@ -1,7 +1,7 @@
 name: mac-test
 
-# Builds the universal Mac test app and DMG on GitHub's Mac runner and runs the cursor
-# self-test. No release, no tags, no Apple signing. Only the mac-test branch.
+# Builds the universal Mac test app and DMG, then opens it on Apple silicon and Intel
+# runners. No release, no tags, no Apple signing. Only the mac-test branch.
 on:
   push:
     branches: [mac-test]
@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read   # to fetch the 1.2.1 build for the CPU comparison
 
 jobs:
   mac:
@@ -24,24 +25,13 @@ jobs:
       - name: Build universal app and DMG
         working-directory: desktop
         run: sh mac-release.sh
-      - name: Cursor self-test (Try red dot, then restore arrow)
-        id: selftest
-        continue-on-error: true
-        run: |
-          set +e
-          "desktop/dist/Monkey Cursor.app/Contents/MacOS/monkey-cursor" --self-test > desktop/dist/selftest.txt 2>&1
-          code=$?
-          echo "SELFTEST_EXIT=$code" >> desktop/dist/selftest.txt
-          cat desktop/dist/selftest.txt
-          exit 0
       - name: Checksums
         run: shasum -a 256 desktop/dist/*.dmg | tee desktop/dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.1
+          name: mac-test-1.2.3
           path: |
-            desktop/dist/Monkey-Cursor-1.2.1-universal.dmg
-            desktop/dist/selftest.txt
+            desktop/dist/Monkey-Cursor-1.2.3-universal.dmg
             desktop/dist/SHA256SUMS.txt
 
   open-app:
@@ -56,10 +46,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: mac-test-1.2.1
+          name: mac-test-1.2.3
           path: dl
+      - name: Fetch 1.2.1 for comparison
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 52126779539 -n mac-test-1.2.1 -D old
       - name: Open the app from the DMG
-        run: sh tests/mac_app_test.sh dl/Monkey-Cursor-1.2.1-universal.dmg out
+        run: sh tests/mac_app_test.sh dl/Monkey-Cursor-1.2.3-universal.dmg out "$(ls old/*.dmg 2>/dev/null)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

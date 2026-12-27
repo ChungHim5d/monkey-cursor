@@ -15,9 +15,7 @@ rm -rf dist
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create -output "$APP/Contents/MacOS/monkey-cursor" \
   target/aarch64-apple-darwin/release/monkey-cursor target/x86_64-apple-darwin/release/monkey-cursor
-lipo -create -output "$APP/Contents/MacOS/mc-watch" \
-  target/aarch64-apple-darwin/release/mc-watch target/x86_64-apple-darwin/release/mc-watch
-chmod +x "$APP/Contents/MacOS/monkey-cursor" "$APP/Contents/MacOS/mc-watch"
+chmod +x "$APP/Contents/MacOS/monkey-cursor"
 cp ../LICENSE ../docs/LICENCES.md ../docs/THIRD-PARTY-LICENCES.txt ../docs/RUST-STD-COPYRIGHT.html "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -37,7 +35,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Free local signing only (ad-hoc). Gatekeeper still warns until opened with right-click > Open.
+# Free local signing only (ad-hoc). Gatekeeper still warns until opened with System Settings > Privacy & Security > Open Anyway.
 codesign --force --deep --sign - "$APP"
 lipo -archs "$APP/Contents/MacOS/monkey-cursor"
 mkdir -p dist/dmg

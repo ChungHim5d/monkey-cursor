@@ -1592,12 +1592,8 @@ dependencies = [
 
 [[package]]
 name = "mc-watch"
-version = "1.2.1"
+version = "1.2.3"
 dependencies = [
- "core-foundation",
- "libc",
- "objc2",
- "objc2-app-kit",
  "windows-sys 0.59.0",
 ]
 
@@ -1655,14 +1651,11 @@ dependencies = [
 
 [[package]]
 name = "monkey-cursor"
-version = "1.2.1"
+version = "1.2.3"
 dependencies = [
  "block2",
- "core-foundation",
  "libc",
- "objc2",
  "objc2-app-kit",
- "objc2-foundation",
  "tauri",
  "tauri-build",
  "windows",
@@ -1902,7 +1895,6 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags",
  "block2",
- "libc",
  "objc2",
  "objc2-core-foundation",
 ]
