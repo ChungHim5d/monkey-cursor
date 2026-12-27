@@ -3,7 +3,7 @@
 The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, with no libraries and no build step.
 
 ## Where files go
-- Top level: only `index.html`, `README.md`, `AGENTS.md`, `CLAUDE.md` and `.gitignore`.
+- Top level: only `index.html`, `README.md`, `AGENTS.md`, `CLAUDE.md`, `LICENSE` and `.gitignore`.
 - `docs/`: the plan, the pose sheet and other notes. `tests/`: checks.
 - Stage 2 only: the desktop app's code goes in its own folder, not at the top level.
 - No copies like `index-v2.html`. Git keeps the old versions.
