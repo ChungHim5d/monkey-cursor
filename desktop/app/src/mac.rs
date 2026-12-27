@@ -51,7 +51,8 @@ extern "C" {
     fn shm_unlink(name: *const c_char) -> c_int;
     fn ftruncate(fd: c_int, len: i64) -> c_int;
     fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, off: i64) -> *mut c_void;
-    fn open(path: *const c_char, oflag: c_int, mode: u32) -> c_int;
+    #[link_name = "open"]
+    fn c_open(path: *const c_char, oflag: c_int, ...) -> c_int;
     fn flock(fd: c_int, op: c_int) -> c_int;
     fn close(fd: c_int) -> c_int;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
@@ -540,7 +541,7 @@ fn create_shared() -> bool {
         }
         // single instance: an exclusive lock held for the life of the process
         let lock_path = CString::new(format!("/tmp{}", LOCK_NAME)).unwrap();
-        let lfd = open(lock_path.as_ptr(), O_CREAT | O_RDWR, 0o600);
+        let lfd = c_open(lock_path.as_ptr(), O_CREAT | O_RDWR, 0o600u32);
         if lfd < 0 || flock(lfd, LOCK_EX | LOCK_NB) != 0 {
             return false;
         }
