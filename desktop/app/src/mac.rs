@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.15 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.16 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -339,7 +339,11 @@ fn start_timer(win: WebviewWindow) {
     let at = std::cell::Cell::new(None::<(f64, f64)>);
     let last = std::cell::Cell::new(Instant::now());
     let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
-        let dt = last.replace(Instant::now()).elapsed().as_secs_f64().min(0.05);
+        let gap = last.replace(Instant::now()).elapsed().as_secs_f64();
+        if gap > 1.0 {
+            log(&format!("held up for {gap:.1} s"));
+        }
+        let dt = gap.min(0.05);
         let paused = PAUSED.load(SeqCst);
         if pointer::hook("crash") {
             // the test build only: a real bad memory write on the main thread

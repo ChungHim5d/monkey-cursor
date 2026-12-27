@@ -438,8 +438,10 @@ pub fn watch() {
             quiet = 0;
             continue;
         }
-        quiet += 1; // three in a row: one long wait alone can be the Mac waking from sleep
-        if quiet >= 3 {
+        // six in a row (4.2 s): a busy Mac held Punch up for over 2 s when a screen recording began,
+        // and one long wait alone can be the Mac waking from sleep
+        quiet += 1;
+        if quiet >= 6 {
             if parent > 1 && unsafe { libc::getppid() } == parent {
                 unsafe { libc::kill(parent, libc::SIGKILL) };
                 super::fail("Monkey Cursor stopped responding and was closed. Your normal pointer is back.");
