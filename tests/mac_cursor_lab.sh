@@ -1,6 +1,6 @@
 #!/bin/sh
 # Temporary: runs mac_cursor_lab.swift over text and over the Dock. Prints, never fails.
-OUT=lab; mkdir -p $OUT
+PART="$1"; OUT=lab; mkdir -p $OUT
 swiftc -O tests/mac_probe.swift -o $OUT/probe & swiftc -O tests/mac_cursor_lab.swift -o $OUT/lab & wait
 P=$OUT/probe; L=$OUT/lab
 say() { echo "$*" | tee -a $OUT/result.txt; }
@@ -13,7 +13,7 @@ one() {  # <ingredients>: mouse away, start it, then go over the text as the app
   s="$($P shapes $X $Y 3)"; v="$($P state $!)"; wait
   say "text  [$*] $s | $v | $(cat $OUT/lab.txt)"
 }
-if [ "$1" = text ]; then for go in 1 2; do
+if [ "$PART" = text ]; then for go in 1 2; do
   one; one window; one window resize; one window order; one window resize order
   one pulse; one window pulse; one window resize pulse; one window resize order pulse
 done; fi
@@ -26,8 +26,8 @@ type() {  # <ingredients>: type in TextEdit, stir the mouse, click, again and ag
   done
   wait; say "type  [$*] $s | $(cat $OUT/lab.txt)"
 }
-if [ "$1" = type ]; then for go in 1 2; do type window; type window reset; type window pulse; type window reset pulse; done; fi
-[ "$1" = dock ] || exit 0
+if [ "$PART" = type ]; then for go in 1 2; do type window; type window reset; type window pulse; type window reset pulse; done; fi
+[ "$PART" = dock ] || exit 0
 osascript -e 'tell application "System Events" to tell process "Dock" to get {position, size} of list 1' 2>&1 | tee -a $OUT/result.txt
 dock() {  # <ingredients>: along the Dock, then away from it
   $P move 0 0; $L 9 "$@" > $OUT/lab.txt & p=$!; sleep 1; s=""
