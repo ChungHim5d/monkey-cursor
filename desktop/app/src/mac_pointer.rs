@@ -230,19 +230,16 @@ fn place(shown: &Shown, mouse: NSPoint) {
     }
 }
 
-/// Never two pointers: if anything showed the system cursor, our window goes at once and the
-/// cursor is hidden again. Over the Dock macOS refuses that, so there the normal pointer stays
-/// and the dot returns as soon as hiding works again.
+/// Never two pointers: if anything showed the system cursor it is hidden again, and when that
+/// does not work our window goes at once. Over the Dock macOS refuses, so there the normal
+/// pointer stays and the dot returns as soon as hiding works again.
 fn keep_hidden(shown: &mut Shown, hz: f64) {
     let hidden = || unsafe { CGCursorIsVisible() } == 0 && !hook("hide-fails");
     let mut ok = hidden();
-    if !ok {
-        shown.window.orderOut(None);
-        // every tick at first, then 10 times a second
-        if shown.failed_hides < 12 || shown.failed_hides % (hz / 10.0).max(1.0) as u32 == 0 {
-            hide_cursor(true);
-            ok = hidden();
-        }
+    // every tick at first, then 10 times a second
+    if !ok && (shown.failed_hides < 12 || shown.failed_hides % (hz / 10.0).max(1.0) as u32 == 0) {
+        hide_cursor(true);
+        ok = hidden();
     }
     if ok {
         if !shown.window.isVisible() {
@@ -254,6 +251,7 @@ fn keep_hidden(shown: &mut Shown, hz: f64) {
         shown.failed_hides = 0;
         return;
     }
+    shown.window.orderOut(None);
     shown.failed_hides += 1;
     if shown.failed_hides == 13 {
         log("macOS keeps its own pointer here (the Dock does); the red dot waits");
