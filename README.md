@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.1.0-c95a12" alt="Version 1.1.0"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.2.8-c95a12" alt="Version 1.2.8"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-24C8DB" alt="Built with Rust and Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-3f7d3a" alt="Licence: MIT"></a>
@@ -53,7 +53,7 @@ I made Monkey Cursor for fun and to learn. The code and drawings here are my pro
 
 ## Install
 
-1. Download `Monkey-Cursor-Setup-1.1.0.exe` from the [latest release](../../releases/latest).
+1. Download `Monkey-Cursor-Setup-1.2.8.exe` from the [latest release](../../releases/latest).
 2. Run it. It installs for your account only, with no administrator prompt.
 3. Press **Start** in the welcome window.
 
@@ -76,14 +76,20 @@ Click Punch's face near the clock to open his menu. If you can't see him, click 
 
 ### Settings
 
+<p align="center">
+  <img src="docs/settings.png" width="500" alt="Monkey Cursor Settings: when to use the normal pointer, Light or Dark theme, screenshots, and updates with the version number">
+</p>
+
 | Setting | Choices |
 |---|---|
 | **Pointer** | **Red dot:** Punch replaces your arrow, and the dot marks where you click. **My normal pointer:** your arrow stays and Punch follows beside it. |
 | **Size** | Small, Medium or Large |
 | **Walks** | Hug, Drag, Carry, or any mix |
 | **Volume reactions** | On or off |
-| **Show Punch in screenshots and recordings** | On unless you turn it off. Off: you still see him, but he is left out of the picture |
 | **Start with the computer** | Off unless you turn it on |
+| **Theme** | Light or Dark |
+| **Show Punch in screenshots and recordings** | On unless you turn it off. Off: you still see him, but he is left out of the picture |
+| **Check for updates** | Shows the version number and whether a newer version exists. **Check for updates when Monkey Cursor starts** is on unless you turn it off |
 
 ### Use my normal pointer when…
 
