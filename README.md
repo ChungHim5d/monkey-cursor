@@ -109,7 +109,7 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 - No account, adverts, analytics or tracking.
 - Monkey Cursor notices mouse movement, buttons and scrolling only to animate Punch. It does not save or send them.
 - For **Use my normal pointer when…** it checks which app is in front, whether that app fills the screen, and Windows' battery saver and presentation signals. It never reads window titles, the screen or web pages. Only the names of the apps you choose are saved.
-- With **Typing** on, it notices that a key moved, never which one. With Typing off it does not listen to the keyboard.
+- With **Typing** on, it notices that a key moved, never which one. With Typing off it does not listen to what you type in other apps.
 - It makes one kind of request itself: at startup, it asks GitHub whether a newer version exists. It never downloads or installs an update by itself.
 - Your settings are kept in `%APPDATA%\MonkeyCursor\settings.txt`. They stay there after you uninstall, and you can delete them.
 
