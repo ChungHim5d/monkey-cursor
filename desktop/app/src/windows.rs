@@ -32,6 +32,7 @@ use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::Controls::{
@@ -106,10 +107,11 @@ struct Settings {
     walk_hug: bool,
     volume: bool,
     welcomed: bool, // the welcome window has been shown once
+    when_battery: bool,
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -136,6 +138,7 @@ fn parse_settings(text: &str) -> Settings {
             "walk.hug" => if let Some(b) = flag { s.walk_hug = b; },
             "volume" => if let Some(b) = flag { s.volume = b; },
             "welcomed" => if let Some(b) = flag { s.welcomed = b; },
+            "when.battery" => if let Some(b) = flag { s.when_battery = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -172,6 +175,7 @@ fn save_settings(s: &Settings) -> bool {
         if s.walk_hug { 1 } else { 0 },
         if s.volume { 1 } else { 0 },
     );
+    text.push_str(&format!("when.battery={}\n", s.when_battery as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -188,12 +192,13 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
         // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
+        s.when_battery,
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
@@ -1008,6 +1013,14 @@ fn rules_match(s: &Settings) -> Option<bool> {
             None => unknown = true,
         }
     }
+    if s.when_battery {
+        let mut power: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+        if unsafe { GetSystemPowerStatus(&mut power) } == 0 {
+            unknown = true;
+        } else if power.SystemStatusFlag == 1 {
+            return Some(true);
+        }
+    }
     (!unknown).then_some(false)
 }
 
@@ -1252,6 +1265,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "walk.carry" => s.walk_carry = flag,
             "walk.hug" => s.walk_hug = flag,
             "volume" => s.volume = flag,
+            "when.battery" => s.when_battery = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}

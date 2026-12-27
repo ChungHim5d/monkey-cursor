@@ -199,6 +199,7 @@
           <details class="apps" id="apps"><summary class="row"><span>Using apps I choose<small id="chosen">No apps chosen</small></span><b class="choose">Choose…</b><b class="done">Done</b></summary>
             <div id="apps-chosen"></div><p>Open now:</p><div id="apps-open"></div>
             <label class="browse">Browse for an app…<input type="file" id="apps-browse" accept=".exe"></label></details>
+          <label class="row"><span>On battery saver</span><input type="checkbox" role="switch" data-when="battery" checked></label>
         </div>
         <p>You can always use Pause in his menu.</p>
       </div>
@@ -221,6 +222,7 @@
     for (const w of ['hug', 'drag', 'carry']) $('#walk-' + w).checked = !!(s.walks && s.walks[w]);
     $('#volume').checked = !!s.volume;
     $('#autostart').checked = !!s.autostart;
+    all('[data-when]').forEach(el => { el.checked = !!s['when.' + el.dataset.when]; });
     showApps(s.apps || []);
     $('#mine-note').textContent = s.blocked ? 'Restart Monkey Cursor to use the red dot again.' : note;
   }
@@ -256,6 +258,7 @@
   all('input[name=size]').forEach(el => el.addEventListener('change', () => { if (el.checked) send('size', el.value); }));
   all('[data-walk]').forEach(el => el.addEventListener('change', () => send('walk.' + el.dataset.walk, String(el.checked))));
   $('#volume').addEventListener('change', e => send('volume', String(e.target.checked)));
+  all('[data-when]').forEach(el => el.addEventListener('change', () => send('when.' + el.dataset.when, String(el.checked))));
   $('#autostart').addEventListener('change', e => send('autostart', String(e.target.checked)));
   $('#close').addEventListener('click', () => invoke && invoke('settings_close'));
   $('.title').addEventListener('mousedown', e => { if (e.target.id !== 'close' && e.button === 0 && invoke) invoke('settings_drag'); });
