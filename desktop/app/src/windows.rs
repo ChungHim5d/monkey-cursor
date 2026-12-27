@@ -21,7 +21,7 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry};
-use windows_sys::Win32::Foundation::{GetLastError, HWND, INVALID_HANDLE_VALUE, POINT, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HWND, INVALID_HANDLE_VALUE, POINT, WAIT_OBJECT_0};
 use windows_sys::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DeleteObject, GetMonitorInfoW, MonitorFromPoint, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     DIB_RGB_COLORS, HBITMAP, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -32,7 +32,8 @@ use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, WaitForSingleObject};
+use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::Controls::{
     TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
 };
@@ -41,7 +42,11 @@ use windows_sys::Win32::UI::Input::{
     GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT,
     RIM_TYPEMOUSE,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, RegisterHotKey, VK_LBUTTON, VK_RBUTTON};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, RegisterHotKey, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowThreadProcessId,
+    IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+};
 use windows::core::{implement, PCWSTR};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{
@@ -79,7 +84,10 @@ static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static LOG_LAST: AtomicU64 = AtomicU64::new(0);
 static RAW_OK: AtomicBool = AtomicBool::new(false); // passive Raw Input mouse observation registered
 static RAW_FAILED: AtomicBool = AtomicBool::new(false); // reading raw input failed: stop observing, show pointer
-static PAUSED: AtomicBool = AtomicBool::new(false); // paused from the tray: normal pointer, overlay hidden
+static PAUSED: AtomicBool = AtomicBool::new(false); // USER_PAUSED || AUTO_PAUSED: normal pointer, overlay hidden
+static USER_PAUSED: AtomicBool = AtomicBool::new(false); // the tray's Pause; wins over the rules below
+static AUTO_PAUSED: AtomicBool = AtomicBool::new(false); // a "Use my normal pointer when…" rule matches
+static PAUSE_LOCK: Mutex<()> = Mutex::new(());
 static REPLACE_LOCK: Mutex<()> = Mutex::new(()); // serialises hide/restore between poll_loop, the tray and settings
 static HOTKEY_TRIED: AtomicBool = AtomicBool::new(false); // RegisterHotKey has been attempted
 static POINTER_DOT: AtomicBool = AtomicBool::new(true); // saved pointer setting: Red dot (true) or My normal pointer (false)
@@ -89,7 +97,7 @@ static SETTINGS_VER: AtomicU64 = AtomicU64::new(1); // bumped on every settings 
 static SETTINGS: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 
 // ---- settings: saved immediately, applied at once, defaults if missing or damaged ----
-#[derive(Clone, Copy)]
+#[derive(Clone, PartialEq)]
 struct Settings {
     pointer_dot: bool,
     size: u8, // 0 small (70%), 1 medium (100%), 2 large (140%)
@@ -98,9 +106,10 @@ struct Settings {
     walk_hug: bool,
     volume: bool,
     welcomed: bool, // the welcome window has been shown once
+    apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -115,7 +124,7 @@ fn settings_path() -> PathBuf {
 
 fn parse_settings(text: &str) -> Settings {
     let mut s = Settings::DEFAULT;
-    for line in text.lines().take(64) {
+    for line in text.lines().take(256) {
         let Some((k, v)) = line.split_once('=') else { continue; };
         let (k, v) = (k.trim(), v.trim());
         let flag = match v { "1" | "true" | "on" => Some(true), "0" | "false" | "off" => Some(false), _ => None };
@@ -127,6 +136,7 @@ fn parse_settings(text: &str) -> Settings {
             "walk.hug" => if let Some(b) = flag { s.walk_hug = b; },
             "volume" => if let Some(b) = flag { s.volume = b; },
             "welcomed" => if let Some(b) = flag { s.welcomed = b; },
+            "app" => add_app(&mut s.apps, v),
             _ => {}
         }
     }
@@ -165,6 +175,9 @@ fn save_settings(s: &Settings) -> bool {
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
+    for app in &s.apps {
+        text.push_str(&format!("app={app}\n"));
+    }
     let tmp = path.with_extension("tmp");
     let ok = std::fs::write(&tmp, &text).is_ok() && std::fs::rename(&tmp, &path).is_ok();
     if !ok {
@@ -175,17 +188,18 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{}}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
         // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
+        s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
 
 fn current_settings() -> Settings {
-    *SETTINGS.lock().unwrap_or_else(|e| e.into_inner())
+    SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 fn wants_dot() -> bool {
@@ -897,6 +911,129 @@ fn loading_thread(app: AppHandle) {
     }
 }
 
+// ---- "Use my normal pointer when…": a match behaves like Pause ----
+// Reads only the front program's file name, whether it fills its screen, and Windows' own
+// signals. Never a window title, the screen or anything typed.
+const RULES_POLL_MS: u64 = 200;
+const RESUME_AFTER: Duration = Duration::from_secs(1);
+
+fn add_app(apps: &mut Vec<String>, name: &str) {
+    let name = name.trim().to_lowercase();
+    let ok = name.ends_with(".exe") && name.len() <= 100 && apps.len() < 50
+        && !name.chars().any(|c| c.is_control() || "\\/\"".contains(c));
+    if ok && !apps.contains(&name) {
+        apps.push(name);
+    }
+}
+
+unsafe fn exe_of(pid: u32) -> Option<String> {
+    let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if process.is_null() {
+        return None;
+    }
+    let mut buf = [0u16; 520];
+    let mut len = buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) != 0;
+    CloseHandle(process);
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    ok.then(|| path.rsplit('\\').next().unwrap_or("").to_lowercase())
+}
+
+unsafe extern "system" fn hosted_child(hwnd: HWND, lp: isize) -> i32 {
+    let found = &mut *(lp as *mut (u32, u32)); // (frame host pid, hosted app pid)
+    let mut pid = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    if pid != 0 && pid != found.0 {
+        found.1 = pid;
+        return 0;
+    }
+    1
+}
+
+/// The program that owns a window. Store apps sit inside ApplicationFrameHost, so look inside.
+unsafe fn window_exe(hwnd: HWND) -> Option<String> {
+    let mut pid = 0;
+    GetWindowThreadProcessId(hwnd, &mut pid);
+    let exe = exe_of(pid)?;
+    if exe != "applicationframehost.exe" {
+        return Some(exe);
+    }
+    let mut found = (pid, 0u32);
+    EnumChildWindows(hwnd, Some(hosted_child), &mut found as *mut _ as isize);
+    exe_of(found.1)
+}
+
+unsafe extern "system" fn list_window(hwnd: HWND, lp: isize) -> i32 {
+    let apps = &mut *(lp as *mut Vec<String>);
+    let mut cloaked = 0u32;
+    DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED as u32, &mut cloaked as *mut u32 as *mut c_void, 4);
+    if IsWindowVisible(hwnd) != 0 && cloaked == 0 && GetWindow(hwnd, GW_OWNER).is_null()
+        && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+    {
+        if let Some(exe) = window_exe(hwnd) {
+            if exe != "monkey-cursor.exe" {
+                add_app(apps, &exe);
+            }
+        }
+    }
+    1
+}
+
+/// Program names with a window open now, for the Settings list.
+#[tauri::command]
+fn open_apps() -> Vec<String> {
+    let mut apps: Vec<String> = Vec::new();
+    unsafe { EnumWindows(Some(list_window), &mut apps as *mut _ as isize) };
+    apps.sort();
+    apps
+}
+
+fn button_held() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
+        .iter()
+        .any(|&vk| unsafe { GetAsyncKeyState(vk as i32) } as u16 & 0x8000 != 0)
+}
+
+/// Some(true): a switched-on rule matches. Some(false): none does. None: cannot tell.
+fn rules_match(s: &Settings) -> Option<bool> {
+    let front = unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() { None } else { window_exe(hwnd) }
+    };
+    let mut unknown = false;
+    if !s.apps.is_empty() {
+        match &front {
+            Some(exe) if s.apps.contains(exe) => return Some(true),
+            Some(_) => {}
+            None => unknown = true,
+        }
+    }
+    (!unknown).then_some(false)
+}
+
+fn rules_thread(app: AppHandle) {
+    let mut last_match = Instant::now();
+    let mut wanted = false;
+    loop {
+        std::thread::sleep(Duration::from_millis(RULES_POLL_MS));
+        let s = current_settings();
+        match rules_match(&s) {
+            Some(true) => {
+                wanted = true;
+                last_match = Instant::now();
+            }
+            Some(false) if last_match.elapsed() >= RESUME_AFTER => wanted = false,
+            _ => {}
+        }
+        // Never swap the pointer in the middle of a click or drag.
+        if wanted != AUTO_PAUSED.load(SeqCst) && !button_held() {
+            AUTO_PAUSED.store(wanted, SeqCst);
+            log(if wanted { "rules: match; normal pointer" } else { "rules: clear" });
+            apply_pause(&app);
+        }
+    }
+}
+
 // ---- tray icon and menu: Pause/Resume, Settings… (placeholder), Quit ----
 const TRAY_ID: &str = "main";
 const TRAY_PX: u32 = 32;
@@ -921,7 +1058,13 @@ fn tray_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<Wry>> {
     Menu::with_items(app, &[&toggle, &settings, &sep, &quit])
 }
 
-/// Pause or resume from the tray. Pausing puts the normal pointer back first (and sets the
+/// The only way in and out of pause, for the tray and the rules alike.
+fn apply_pause(app: &AppHandle) {
+    let _g = PAUSE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    set_paused(app, USER_PAUSED.load(SeqCst) || AUTO_PAUSED.load(SeqCst));
+}
+
+/// Pause or resume. Pausing puts the normal pointer back first (and sets the
 /// fallback flag before restoring, so the poll loop cannot hide it again) and stops the
 /// heartbeat. Resuming re-arms replacement only through poll_loop's full safety gates:
 /// watcher alive, shortcut registered, raw input working, not revoked by the watcher, and
@@ -984,7 +1127,7 @@ fn set_paused(app: &AppHandle, paused: bool) {
         if let Err(e) = tray.set_icon(Some(tray_image(paused))) {
             log(&format!("tray icon update failed: {e}"));
         }
-        match tray_menu(app, paused) {
+        match tray_menu(app, USER_PAUSED.load(SeqCst)) {
             Ok(m) => {
                 if let Err(e) = tray.set_menu(Some(m)) {
                     log(&format!("tray menu update failed: {e}"));
@@ -995,7 +1138,7 @@ fn set_paused(app: &AppHandle, paused: bool) {
         log(&format!(
             "tray: {} icon, menu {}",
             if paused { "paused (eyes shut, grey)" } else { "running (full colour)" },
-            if paused { "Resume, Settings…, Quit" } else { "Pause, Settings…, Quit" }
+            if USER_PAUSED.load(SeqCst) { "Resume, Settings…, Quit" } else { "Pause, Settings…, Quit" }
         ));
     } else {
         log("tray icon not found for update");
@@ -1097,7 +1240,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
     let snapshot: Settings;
     {
         let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
-        let before = *s;
+        let before = s.clone();
         let flag = value == "true" || value == "1" || value == "on";
         match key.as_str() {
             "pointer" => if value == "dot" || value == "normal" {
@@ -1109,16 +1252,17 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "walk.carry" => s.walk_carry = flag,
             "walk.hug" => s.walk_hug = flag,
             "volume" => s.volume = flag,
+            "app.add" => add_app(&mut s.apps, &value),
+            "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
         }
-        changed = (s.pointer_dot, s.size, s.walk_drag, s.walk_carry, s.walk_hug, s.volume)
-            != (before.pointer_dot, before.size, before.walk_drag, before.walk_carry, before.walk_hug, before.volume);
+        changed = *s != before;
         if changed {
             if !save_settings(&s) {
                 log("settings: applied in memory but save failed");
             }
         }
-        snapshot = *s;
+        snapshot = s.clone();
     }
     if changed {
         SETTINGS_VER.fetch_add(1, SeqCst);
@@ -1189,7 +1333,7 @@ pub fn run() {
     }
 
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![tick, note, get_settings, set_setting, settings_close, settings_drag])
+        .invoke_handler(tauri::generate_handler![tick, note, get_settings, set_setting, open_apps, settings_close, settings_drag])
         .setup(move |app| {
             let (_, _, l, t, w, h, _) = unsafe { read_cursor() };
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -1234,7 +1378,10 @@ pub fn run() {
                     let id = event.id().as_ref().to_string();
                     let app = app.clone();
                     std::thread::spawn(move || match id.as_str() {
-                        "toggle-pause" => set_paused(&app, !PAUSED.load(SeqCst)),
+                        "toggle-pause" => {
+                            USER_PAUSED.fetch_xor(true, SeqCst);
+                            apply_pause(&app);
+                        }
                         "settings" => {
                             let handle = app.clone();
                             let _ = app.run_on_main_thread(move || open_settings(&handle));
@@ -1271,6 +1418,8 @@ pub fn run() {
 
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_loop(handle, replace));
+            let rules_app = app.handle().clone();
+            std::thread::spawn(move || rules_thread(rules_app));
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -1383,7 +1532,7 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
                     log("pointer setting normal: normal pointer restored");
                 }
             } else if !REPLACING.load(SeqCst) {
-                if !FALLBACK.load(SeqCst) {
+                if !FALLBACK.load(SeqCst) && !button_held() {
                     if ready && watcher_alive && hotkey_ok && !revoked && raw_ok && fresh_frame {
                         if enable_replacement() {
                             REPLACING.store(true, SeqCst);

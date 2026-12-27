@@ -130,10 +130,12 @@
   html[data-theme="light"] .app.settings{--card:#fff;--ink:#2f3b25;--soft:#5b6a4e;--pick:#bd5210;--line:#dfe6d9;--bar:#f1f5ed;--off:#6b7464;--on:#4a7430;--tint:#fdeee2;color-scheme:light}
   .app .title{cursor:default;user-select:none}
   /* short screens: the window is clamped to the work area and only the panes scroll, so the title and X stay put */
-  @media (max-height:936px){
-    .app.settings{display:flex;flex-direction:column;height:100vh}
-    .app.settings .panes{flex:1;min-height:0;overflow:auto;align-content:start}
-  }
+  .app.settings{display:flex;flex-direction:column;height:100vh}
+  .app.settings .panes{flex:1;min-height:0;overflow:auto;align-content:start}
+  .apps button{appearance:none;border:2px solid var(--line);border-radius:12px;background:none;color:var(--pick);font:600 13px/18px ui-rounded,system-ui,sans-serif;padding:2px 12px;cursor:pointer}
+  .apps .pickrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0 4px 16px}
+  .apps .browse{display:block;padding:6px 0 6px 16px;color:var(--pick);text-decoration:underline}
+  .apps .browse input{position:absolute;opacity:0;width:1px}
   .app .title .close{appearance:none;border:0;background:none;padding:0 2px;margin:0;font:inherit;color:inherit;cursor:pointer;line-height:1}
   .app .title .close:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
@@ -190,6 +192,16 @@
           <label class="row"><span>Volume reactions<small>Louder? OOH OOH AAAH! Muted? He covers his mouth.</small></span><input type="checkbox" role="switch" id="volume" checked></label>
           <label class="row"><span>Start with the computer</span><input type="checkbox" role="switch" id="autostart"></label>
       </div>
+      <div>
+        <h3 id="h-normal"><span>Use</span> <span>my</span> <span>normal</span> <span>pointer</span> <span>when…</span></h3>
+        <p>On: Punch takes a break. Off: Punch stays with you.</p>
+        <div role="group" aria-labelledby="h-normal">
+          <details class="apps" id="apps"><summary class="row"><span>Using apps I choose<small id="chosen">No apps chosen</small></span><b class="choose">Choose…</b><b class="done">Done</b></summary>
+            <div id="apps-chosen"></div><p>Open now:</p><div id="apps-open"></div>
+            <label class="browse">Browse for an app…<input type="file" id="apps-browse" accept=".exe"></label></details>
+        </div>
+        <p>You can always use Pause in his menu.</p>
+      </div>
     </div>
   </section>
 
@@ -209,8 +221,33 @@
     for (const w of ['hug', 'drag', 'carry']) $('#walk-' + w).checked = !!(s.walks && s.walks[w]);
     $('#volume').checked = !!s.volume;
     $('#autostart').checked = !!s.autostart;
+    showApps(s.apps || []);
     $('#mine-note').textContent = s.blocked ? 'Restart Monkey Cursor to use the red dot again.' : note;
   }
+  let apps = [], drawn = '';
+  const short = a => a.replace(/\.exe$/, '');
+  const pickRow = (name, verb, key) => {
+    const row = document.createElement('div'), text = document.createElement('span'), button = document.createElement('button');
+    row.className = 'pickrow'; text.textContent = short(name); button.type = 'button'; button.textContent = verb;
+    button.setAttribute('aria-label', verb + ' ' + short(name));
+    button.addEventListener('click', () => send(key, name));
+    row.append(text, button);
+    return row;
+  };
+  function showApps(list) {
+    apps = list;
+    if (JSON.stringify(list) === drawn) return;
+    drawn = JSON.stringify(list);
+    $('#chosen').textContent = list.length ? list.map(short).join(', ') : 'No apps chosen';
+    $('#apps-chosen').replaceChildren(...list.map(a => pickRow(a, 'Remove', 'app.remove')));
+    if ($('#apps').open) listOpen();
+  }
+  function listOpen() {
+    invoke && invoke('open_apps').then(open => $('#apps-open').replaceChildren(...open.filter(a => !apps.includes(a)).map(a => pickRow(a, 'Add', 'app.add')))).catch(() => {});
+  }
+  $('#apps').addEventListener('toggle', () => { if ($('#apps').open) listOpen(); });
+  // Only the file's name is used; the file itself is never read.
+  $('#apps-browse').addEventListener('change', e => { const f = e.target.files[0]; if (f) send('app.add', f.name); e.target.value = ''; });
   function send(key, value) {
     if (!invoke) return;
     invoke('set_setting', { key, value }).then(r => { try { show(JSON.parse(r)); } catch (e) {} }).catch(() => {});
