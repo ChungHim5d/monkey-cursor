@@ -1,4 +1,4 @@
-"""Version 1.2.6 settings sheet: real version beside Check for updates, update states, Download,
+"""Version 1.2.7 settings sheet: real version beside Check for updates, update states, Download,
 auto-check switch, and the Light/Dark theme (which follows Windows until one is picked).
 
 Usage: python tests/update_test.py
@@ -18,7 +18,7 @@ window.__calls = [];
 window.__pendingCheck = null;
 window.__settings = {pointer:'dot', size:'medium', walks:{drag:true,carry:true,hug:true}, volume:true,
   autostart:false, blocked:false, 'when.battery':true, 'when.present':true, captures:true, 'captures.note':'',
-  'when.typing':false, 'update.auto':true, theme:'system', version:'1.2.6', apps:[]};
+  'when.typing':false, 'update.auto':true, theme:'system', version:'1.2.7', apps:[]};
 window.__TAURI__ = {core:{invoke:(name, args) => {
   window.__calls.push([name, args || null]);
   if (name === 'get_settings') return Promise.resolve(JSON.stringify(window.__settings));
@@ -36,12 +36,14 @@ window.__TAURI__ = {core:{invoke:(name, args) => {
 """
 
 
-def open_page(b, color_scheme="light", settings=None):
+def open_page(b, color_scheme="light", settings=None, forced=None):
     pg = b.new_page(viewport={"width": 960, "height": 640}, color_scheme=color_scheme)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.add_init_script(STUB)
     if settings:
         pg.add_init_script("Object.assign(window.__settings || {}, %s);" % json.dumps(settings))
+    if forced:
+        pg.add_init_script("window.__mcTheme = %s;" % json.dumps(forced))   # what the app injects for a saved theme
     pg.goto(PAGE)
     pg.wait_for_timeout(250)
     return pg
@@ -94,7 +96,7 @@ def main():
         calls = pg.evaluate("window.__calls")
         out["saved_off"] = ["set_setting", {"key": "update.auto", "value": "false"}] in calls
         # setting update.auto false is shown as off; missing field defaults on
-        pg.evaluate("(() => { window.__settings['update.auto'] = false; window.__settings.version = '1.2.6'; })()")
+        pg.evaluate("(() => { window.__settings['update.auto'] = false; window.__settings.version = '1.2.7'; })()")
         pg.wait_for_timeout(1100)
         out["auto_off_shown"] = not pg.locator("#update-auto").is_checked()
         pg.evaluate("(() => { delete window.__settings['update.auto']; })()")
@@ -126,8 +128,24 @@ def main():
         pg = open_page(b, color_scheme="light", settings={"theme": "system"})
         out["follows_light"] = pg.evaluate("document.documentElement.dataset.theme") == "light" and pg.locator("#theme-light").is_checked()
         pg.close()
+        # a saved Light/Dark starts forced to it: clicking the other theme then back must change the screen each time
+        for saved, other in (("light", "dark"), ("dark", "light")):
+            pg = open_page(b, color_scheme=other, settings={"theme": saved}, forced=saved)
+            out[f"{saved}_starts_forced"] = pg.evaluate("document.documentElement.dataset.theme") == saved and pg.locator(f"#theme-{saved}").is_checked()
+            pg.locator("#open-settings").click()
+            pg.locator(f"label:has(#theme-{other})").click()
+            pg.wait_for_timeout(150)
+            out[f"{saved}_to_{other}"] = (pg.evaluate("document.documentElement.dataset.theme") == other
+                                          and pg.locator(f"#theme-{other}").is_checked()
+                                          and ["set_setting", {"key": "theme", "value": other}] in pg.evaluate("window.__calls"))
+            pg.locator(f"label:has(#theme-{saved})").click()
+            pg.wait_for_timeout(150)
+            out[f"{saved}_to_{saved}_again"] = (pg.evaluate("document.documentElement.dataset.theme") == saved
+                                                 and pg.locator(f"#theme-{saved}").is_checked()
+                                                 and ["set_setting", {"key": "theme", "value": saved}] in pg.evaluate("window.__calls"))
+            pg.close()
         b.close()
-    good = (out["version"] == "Version 1.2.6" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
+    good = (out["version"] == "Version 1.2.7" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
             and out["auto_on"] and out["download_hidden_initial"]
             and out["checking"] == "Checking…" and out["disabled_while_checking"]
             and out["newest"] == "You have the newest version." and out["download_hidden_newest"] and out["enabled_after"]
@@ -136,6 +154,7 @@ def main():
             and out["auto_off_shown"] and out["auto_missing_on"]
             and out["follows_dark"] and out["dialog_still_dark"] and out["pick_light"] and out["pick_dark"]
             and out["closes_with_back"] and out["theme_stays_after_close"] and out["saved_light_beats_os_dark"] and out["follows_light"]
+            and all(out[f"{s}_starts_forced"] and out[f"{s}_to_{o}"] and out[f"{s}_to_{s}_again"] for s, o in (("light", "dark"), ("dark", "light")))
             and not errors)
     print(json.dumps(out, indent=2))
     print("errors:", errors)

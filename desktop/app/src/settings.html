@@ -696,7 +696,7 @@ function draw() {
 
   // ---- theme: Light or Dark. Until one is chosen it follows Windows ----
   const mq = matchMedia('(prefers-color-scheme: dark)');
-  const forced = (window.__mcTheme === 'light' || window.__mcTheme === 'dark') ? window.__mcTheme
+  let forced = (window.__mcTheme === 'light' || window.__mcTheme === 'dark') ? window.__mcTheme
     : (['light', 'dark'].includes(new URLSearchParams(location.search).get('theme')) ? new URLSearchParams(location.search).get('theme') : '');
   let savedTheme = '';
   const themeRadio = t => $(t === 'dark' ? '#theme-dark' : '#theme-light');
@@ -790,6 +790,7 @@ function draw() {
   $('#update-auto').addEventListener('change', e => send('update.auto', String(e.target.checked)));
   all('input[name=theme]').forEach(el => el.addEventListener('change', () => {
     if (!el.checked) return;
+    forced = '';
     savedTheme = el.value; applyTheme();
     send('theme', el.value);
   }));
