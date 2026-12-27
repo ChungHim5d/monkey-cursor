@@ -46,6 +46,9 @@ The whole app is `index.html`: plain HTML, CSS and JavaScript on one canvas, wit
 1. Run `python tests/check.py`.
 2. Look at `docs/poses.png`. The usual bug is clipping: a hand or arm drawn in front when it should be behind. Check all eight directions, not just one.
 
+## Versions
+- Every new build gets a new version number, even small fixes. Never reuse 1.1.0.
+
 ## Goal: desktop app
 - He should replace the pointer across the whole desktop, on both Windows and Mac.
 - Reuse `update()` and `draw()` as they are. Only the input and the window around them should be new.
