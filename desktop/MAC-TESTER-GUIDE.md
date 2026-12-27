@@ -1,11 +1,11 @@
-# Monkey Cursor on Mac: tester guide (1.2.13 test build)
+# Monkey Cursor on Mac: tester guide (1.2.14 test build)
 
 This is an unsigned test build. It is not signed or notarised by Apple, so macOS will warn
 the first time. You start with your normal pointer; the red dot is a choice in Settings.
 
 ## Open the app (unsigned)
 
-1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.13-universal.dmg`, open it and
+1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.14-universal.dmg`, open it and
    drag **Monkey Cursor** to Applications.
 2. Double-click it. macOS blocks it; click **Done**. Then open **System Settings → Privacy &
    Security**, scroll down to the message about Monkey Cursor, click **Open Anyway** and
@@ -23,7 +23,8 @@ or Force Quit **monkey-cursor** with Command + Option + Esc. macOS then shows th
    clicks land at the same spot.
 3. **Smoothness:** move fast and slowly. No shaking; say if the dot or Punch stutters.
 4. **Switching:** work across apps, full screen, Mission Control, lock and unlock. Never two
-   pointers and never none.
+   pointers and never none. Over the Dock the normal pointer may show (macOS insists); the dot
+   comes back by itself when you leave it.
 5. **Way out:** with the red dot on, try Pause, Quit, the shortcut and Force Quit. The normal
    pointer comes straight back each time.
 6. **Settings:** pointer, size, walks, volume reactions and theme take effect and stay after

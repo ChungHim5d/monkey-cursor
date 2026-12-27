@@ -138,8 +138,14 @@ if [ -n "${TEXT:-}" ]; then
 fi
 set -- $(osascript -e 'tell application "System Events" to tell process "Dock" to get {position, size} of list 1' 2>/dev/null | tr -d ,)
 if [ $# = 4 ]; then
-  for x in $(($1 + 30)) $(($1 + $3 / 2)) $(($1 + $3 - 40)); do "$P" moveto $x $(($2 + $4 / 2)); sleep 1; one "over the Dock at $x"; done
-  "$P" move 0 0; sleep 1; one "after leaving the Dock"
+  # macOS does not let anyone hide its cursor over the Dock: one pointer there, either one
+  for go in 1 2 3 4; do
+    for x in $(($1 + 30)) $(($1 + $3 / 2)) $(($1 + $3 - 40)); do
+      "$P" moveto $x $(($2 + $4 / 2)); sleep 1; s="$(state)"
+      case "$s" in "visible=1 dot=0"|"visible=0 dot=1") say "PASS one pointer over the Dock at $x: $s" ;; *) say "FAIL over the Dock at $x: $s" ;; esac
+    done
+    "$P" move 0 0; sleep 0.5; one "half a second after leaving the Dock, go $go"
+  done
 else say "NOT VERIFIED the Dock: its place could not be read"; fi
 
 # ---- five minutes of switching between apps ----
@@ -172,14 +178,13 @@ dot_on "watcher killed" && { pkill -9 -f 'MacOS/monkey-cursor --watch'; sleep 0.
 for key in option command; do
   dot_on "shortcut $key" && { p="$(pid)"; "$P" hotkey $key; sleep 3; gone "$p" "shortcut $key"; back "shortcut $key"; }
 done
-# whatever goes wrong: the normal pointer at once, and the dot again by itself once it has passed
+# macOS refusing to hide its cursor: the normal pointer at once, and the dot again by itself
 start dot "$HOOKS"
 for n in 1 2 3 4 5; do
-  touch /tmp/mc-test-stuck; sleep 1; back "cursor will not stay hidden, go $n"; rm -f /tmp/mc-test-stuck
-  again "cursor will not stay hidden, go $n"
+  touch /tmp/mc-test-hide-fails; sleep 1; back "hiding fails, go $n"; rm -f /tmp/mc-test-hide-fails; again "hiding fails, go $n"
 done
 start dot "$HOOKS" hide-fails
-back "simulated hide failure"; rm -f /tmp/mc-test-hide-fails; again "simulated hide failure"
+back "hiding fails from the start"; rm -f /tmp/mc-test-hide-fails; again "hiding fails from the start"
 # the menu: click Punch's face in the menu bar, then the row (its height on the screen)
 for item in Pause:40 Quit:84; do
   name="${item%:*}"

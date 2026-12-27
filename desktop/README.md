@@ -276,7 +276,7 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.13)
+## Mac test build (1.2.14)
 
 Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, settings),
 `app/src/mac_pointer.rs` (red dot and its safety) and `app/src/mac.js` (page side).
@@ -286,8 +286,10 @@ Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, sett
   `SetsCursorInBackground` switch, and draws the dot, or a copy of macOS's current cursor,
   in a tiny click-through window at the mouse.
 - The switch is on only while hiding or showing: left on, our window's arrow replaces the I-beam.
-- Pause, Quit and failures show the cursor again; after a failure the dot is retried within 8 s; after a crash or force quit macOS does;
-  a frozen app is killed by a second copy of the program (`--watch`).
+- Pause, Quit and failures show the cursor again; after a failure the dot is retried within 8 s.
+- macOS does not let anyone hide its cursor over the Dock: there the normal pointer shows and
+  the dot returns on leaving.
+- After a crash or force quit macOS shows the cursor; a frozen app is killed by a second copy of the program (`--watch`).
 
 Build (needs a Mac with Rust; one universal DMG, ad-hoc signing only):
 

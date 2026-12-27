@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  DMG: desktop/dist/Monkey-Cursor-1.2.13-universal.dmg
+  DMG: desktop/dist/Monkey-Cursor-1.2.14-universal.dmg
 
 jobs:
   build:
@@ -53,7 +53,7 @@ jobs:
           key: ${{ steps.dmg.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.13
+          name: mac-test-1.2.14
           path: ${{ env.DMG }}
 
   test:
