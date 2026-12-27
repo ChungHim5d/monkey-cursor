@@ -39,7 +39,7 @@ def _boxes():
     from playwright.sync_api import sync_playwright
     _PLAY = sync_playwright().start()
     b = _PLAY.chromium.launch()
-    pg = b.new_page(viewport={"width": 920, "height": 940})
+    pg = b.new_page(viewport={"width": 960, "height": 640})
     pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
     pg.wait_for_timeout(150)
     out = {}
@@ -244,22 +244,24 @@ def check_window():
 
 
 def check_short():
-    log("== short screen (MC_MAX_HEIGHT=600): compact layout fits, Volume reachable, X stays put ==")
+    log("== small screen (MC_MAX_HEIGHT=400): 16:9 kept, layout scrolls instead of clipping, Volume reachable, X stays put ==")
     from playwright.sync_api import sync_playwright
     stop_playwright()
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        pg = b.new_page(viewport={"width": 920, "height": 600})
+        pg = b.new_page(viewport={"width": 711, "height": 400})
         pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
         pg.wait_for_timeout(150)
-        vol = pg.locator("#volume").bounding_box()
+        scrolls = pg.evaluate("(() => { const m = document.querySelector('main'); return m.scrollHeight > m.clientHeight; })()")
         x_btn = pg.locator("#close").bounding_box()
-        fits = pg.evaluate("() => { const m = document.querySelector('main'); return m.scrollHeight <= m.clientHeight + 1 && document.documentElement.scrollHeight <= innerHeight; }")
+        pg.eval_on_selector("main", "e => e.scrollTop = e.scrollHeight")
+        vol = pg.locator("#volume").bounding_box()
+        x_after = pg.locator("#close").bounding_box()
         b.close()
     dt.park()
     tmp = tempfile.mkdtemp(prefix="mc-set-")
     env = settings_files(tmp)
-    p = dt.Punch("set-short", env={**env, "MC_MAX_HEIGHT": "600"})
+    p = dt.Punch("set-short", env={**env, "MC_MAX_HEIGHT": "400"})
     ok = True
     try:
         if not dt.start_replace(p):
@@ -267,20 +269,29 @@ def check_short():
         hwnd, _, _ = open_settings_from_tray(p)
         time.sleep(0.6)
         x, y, w, h, dpr = client_rect(hwnd)
-        good = abs(h / dpr - 600) <= 1 and fits and vol is not None and vol["y"] + vol["height"] <= 600 and x_btn is not None and x_btn["y"] + x_btn["height"] <= 600
+        lw, lh = w / dpr, h / dpr
+        good = abs(lh - 400) <= 1.5 and abs(lw - 400 * 16 / 9) <= 1.5 and scrolls and vol is not None and 0 <= vol["y"] and vol["y"] + vol["height"] <= 400 and x_btn["y"] >= 0 and x_btn["y"] + x_btn["height"] <= 400
         ok = ok and good
-        log(("PASS" if good else "FAIL") + f" window client={w}x{h} physical at dpr {dpr} -> {h / dpr:.0f} logical high; page fits without scrolling={fits}; Volume bottom={vol and round(vol['y'] + vol['height'])} X bottom={x_btn and round(x_btn['y'] + x_btn['height'])}")
+        log(("PASS" if good else "FAIL") + f" window client={w}x{h} physical at dpr {dpr} -> {lw:.0f}x{lh:.0f} logical (16:9 kept); page scrolls={scrolls}; scrolled Volume in view={vol and round(vol['y'])}..{vol and round(vol['y'] + vol['height'])}; header X still in view={x_after == x_btn}")
         shot_window(hwnd).save(ROOT / "reports" / "settings-short-top.png")
+        dt.set_cursor(x + w // 2, y + h // 2)
+        time.sleep(0.3)
+        for _ in range(10):
+            ev = (dt.Input * 1)(dt.Input(0, dt.MouseInput(data=(-120) & 0xFFFFFFFF, flags=0x0800)))
+            user32.SendInput(1, ev, ctypes.sizeof(dt.Input))
+            time.sleep(0.1)
+        time.sleep(0.6)
+        shot_window(hwnd).save(ROOT / "reports" / "settings-short-scrolled.png")
         click_at((int(x + (vol["x"] + vol["width"] / 2) * dpr), int(y + (vol["y"] + vol["height"] / 2) * dpr)))
         time.sleep(0.4)
         good = read_settings(env["MC_SETTINGS"]).get("volume") == "0"
         ok = ok and good
-        log(("PASS" if good else "FAIL") + f" real click on the Volume switch saved volume={read_settings(env['MC_SETTINGS']).get('volume')}")
+        log(("PASS" if good else "FAIL") + f" after wheel, real click on the Volume switch saved volume={read_settings(env['MC_SETTINGS']).get('volume')}")
         click_at((int(x + (x_btn["x"] + x_btn["width"] / 2) * dpr), int(y + (x_btn["y"] + x_btn["height"] / 2) * dpr)))
         time.sleep(0.6)
         good = dt.find_window(SETTINGS_TITLE) is None and p.alive()
         ok = ok and good
-        log(("PASS" if good else "FAIL") + f" X closes the window: closed={good}")
+        log(("PASS" if good else "FAIL") + f" X still at the top after scrolling: window closed={good}")
     finally:
         p.close(); dt.restore_cursors(); shutil.rmtree(tmp, ignore_errors=True)
     return ok
@@ -422,7 +433,7 @@ def check_blocked():
         b = pw.chromium.launch()
         seen = {}
         for blocked in (False, True):
-            pg = b.new_page(viewport={"width": 920, "height": 940})
+            pg = b.new_page(viewport={"width": 960, "height": 640})
             pg.add_init_script("window.__TAURI__ = {core: {invoke: () => Promise.resolve(JSON.stringify({pointer: 'dot', size: 'medium', "
                                "walks: {drag: true, carry: true, hug: true}, volume: true, blocked: %s}))}};" % str(blocked).lower())
             pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
@@ -556,11 +567,11 @@ def check_shots():
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         for theme in ("light", "dark"):
-            pd = b.new_page(viewport={"width": 1120, "height": 1000}, color_scheme=theme)
+            pd = b.new_page(viewport={"width": 960, "height": 640}, color_scheme=theme)
             pd.goto(design); pd.wait_for_timeout(150)
             if theme == "dark":
                 pd.locator(".review label:has(input[value=dark])").click(); pd.wait_for_timeout(100)
-            po = b.new_page(viewport={"width": 920, "height": 940}, color_scheme=theme)
+            po = b.new_page(viewport={"width": 960, "height": 640}, color_scheme=theme)
             po.goto(ours + f"?theme={theme}"); po.wait_for_timeout(250)
             # texts kept
             dtext = pd.locator("main").inner_text() + " " + pd.locator("dialog").evaluate("d => d.textContent")
@@ -877,7 +888,7 @@ def check_clicks():
         log(("PASS" if good else "FAIL") + f" click Volume reactions over settings: on {vol0} -> on {vol1}, saved={read_settings(path).get('volume')}")
         # Punch is drawn on screen over the settings window and follows the pointer there
         cx, cy, cw, ch, dpr = client_rect(hwnd)
-        spot = (int(cx + 760 * dpr), int(cy + 580 * dpr))   # empty right-hand area of the window
+        spot = (int(cx + 840 * dpr), int(cy + 240 * dpr))   # empty right-hand side of the stage
         dt.set_cursor(*spot)
         bb, fur, img = None, 0, None
         end = time.perf_counter() + 4.0

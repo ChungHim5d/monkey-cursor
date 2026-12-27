@@ -62,7 +62,7 @@
   body .more{align-content:center;display:grid;gap:4px}
 
   /* settings: a sheet over the main screen */
-  dialog{width:min(940px,100vw - 32px);max-height:min(720px,100dvh - 28px);margin:auto;padding:0;border:3px solid var(--line);border-radius:26px;background:var(--sheet);color:var(--ink);overflow:hidden;box-shadow:0 20px 60px #0004} dialog[open]{display:flex;flex-direction:column;animation:rise .28s cubic-bezier(.3,1.4,.6,1)} dialog::backdrop{background:#1c241566}
+  dialog{width:min(800px,100vw - 32px);max-height:min(720px,100dvh - 28px);margin:auto;padding:0;border:3px solid var(--line);border-radius:26px;background:var(--sheet);color:var(--ink);overflow:hidden;box-shadow:0 20px 60px #0004} dialog[open]{display:flex;flex-direction:column;animation:rise .28s cubic-bezier(.3,1.4,.6,1)} dialog::backdrop{background:#1c241566}
   @keyframes rise{from{transform:translateY(18px);opacity:0}}
   .sheet-top{flex:none;display:flex;align-items:center;padding:10px 12px 8px 26px;border-bottom:1px solid var(--line)} .sheet-top h2{font-size:23px;line-height:30px}
   .sheet{overflow-y:auto;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:4px 40px;padding:14px 26px 18px} .sheet .row{border-top:1px solid var(--line)} .sheet section>h3+*{margin-top:6px} .sheet section+section{margin-top:16px} .sheet .note{margin:0 0 8px}
@@ -99,6 +99,9 @@
   .apps .browse input{position:absolute;inset:0;opacity:0;width:1px;height:1px;cursor:pointer}
   .apps .browse:has(:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
   .apps .pickrow span{overflow-wrap:anywhere}
+  /* never clip: a window shorter than its content scrolls instead; on narrow screens the header stays put */
+  main.main{overflow:auto}
+  @media (max-width:860px){body main header{position:sticky;top:0;z-index:2;background:var(--bg)}}
 </style>
 
 <main class="main">
@@ -133,7 +136,7 @@
     <section aria-labelledby="h-normal"><h3 id="h-normal"><span>Use</span> <span>my</span> <span>normal</span> <span>pointer</span> <span>when…</span></h3>
       <p class="note">On: Punch takes a break. Off: Punch stays with you.</p>
       <label class="row"><span>Presenting<small>A PowerPoint slide show, or Windows presentation mode.</small></span><input type="checkbox" role="switch" id="when-present" data-when="present" checked></label>
-      <details class="apps" id="apps" open><summary class="row"><span>Using apps I choose<small id="chosen" aria-live="polite">No apps chosen</small></span><i class="choose">Choose…</i><i class="ready">Done</i></summary>
+      <details class="apps" id="apps"><summary class="row"><span>Using apps I choose<small id="chosen" aria-live="polite">No apps chosen</small></span><i class="choose">Choose…</i><i class="ready">Done</i></summary>
         <div id="apps-chosen"></div><p class="note">Open now:</p><div id="apps-open"></div>
         <label class="pill browse">Browse for an app…<input type="file" id="apps-browse" accept=".exe"></label></details>
       <label class="row"><span>On battery saver</span><input type="checkbox" role="switch" id="when-battery" data-when="battery" checked></label>

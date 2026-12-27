@@ -376,7 +376,7 @@ fn update_thread(app: AppHandle) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let script = format!("window.__mcUpdate='{new}';");
-        open_window(&handle, "update", "update.html", "Monkey Cursor update", 460.0, 200.0, Some(&script));
+        open_window(&handle, "update", "update.html", "Monkey Cursor update", 460.0, 200.0, Some(&script), 1.0);
     });
 }
 
@@ -1353,7 +1353,7 @@ fn apply_captures(show: bool) -> bool {
 
 // ---- settings and welcome windows (one of each; closing them never quits Punch) ----
 fn open_settings(app: &AppHandle) {
-    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 940.0, None);
+    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 864.0, 576.0, None, 0.9);
 }
 
 /// The theme every window starts with: MC_THEME for screenshots, else the saved Light/Dark;
@@ -1381,10 +1381,10 @@ fn show_welcome_once(app: &AppHandle) {
     s.welcomed = true;
     save_settings(&s);
     drop(s);
-    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 662.0, None);
+    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 662.0, None, 1.0);
 }
 
-fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64, height: f64, init: Option<&str>) {
+fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64, height: f64, init: Option<&str>, zoom: f64) {
     if let Some(w) = app.get_webview_window(label) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -1405,7 +1405,9 @@ fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64
         if let Some(max) = std::env::var("MC_MAX_HEIGHT").ok().and_then(|v| v.parse::<f64>().ok()) {
             ah = ah.min(max);
         }
-        let (w, h) = (aw.min(width), ah.min(height));
+        // Keep the window's shape (3:2 for the main window: 864x576) and fit it inside the work area.
+        let k = (aw / width).min(ah / height).min(1.0);
+        let (w, h) = (width * k, height * k);
         builder = builder.inner_size(w, h).position(
             area.position.x as f64 / s + (aw - w) / 2.0,
             area.position.y as f64 / s + (area.size.height as f64 / s - h) / 2.0,
@@ -1420,6 +1422,12 @@ fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64
     }
     match builder.build() {
         Ok(w) => {
+            // The main screen is laid out at 960x640 CSS pixels inside an 864x576 window (0.9 zoom, ~720px display width).
+            if zoom != 1.0 {
+                if let Err(e) = w.set_zoom(zoom) {
+                    log(&format!("{label}: zoom {zoom} failed: {e}"));
+                }
+            }
             let _ = w.set_focus();
             log(&format!("{label}: window opened"));
         }
@@ -1827,7 +1835,7 @@ mod tests {
     #[test]
     fn version_and_update_status_fields() {
         let j = settings_json(&Settings::DEFAULT);
-        assert!(j.contains("\"version\":\"1.2.2\""), "{j}");
+        assert!(j.contains("\"version\":\"1.2.5\""), "{j}");
         assert!(j.contains("\"update.auto\":true"), "{j}");
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);
