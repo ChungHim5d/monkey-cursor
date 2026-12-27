@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -20,7 +20,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - name: Unit tests (Mac)
         working-directory: desktop
-        run: cargo test --locked --target aarch64-apple-darwin -p monkey-cursor
+        run: cargo test --locked -p monkey-cursor
       - name: Build universal app and DMG
         working-directory: desktop
         run: sh mac-release.sh
