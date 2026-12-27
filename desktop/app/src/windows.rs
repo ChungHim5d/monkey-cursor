@@ -36,6 +36,7 @@ use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATU
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::MonitorFromWindow;
 use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE};
+use windows_sys::Win32::UI::Input::{RIDEV_REMOVE, RID_HEADER, RIM_TYPEKEYBOARD};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::Controls::{
@@ -86,6 +87,8 @@ static REVOKE: AtomicIsize = AtomicIsize::new(0);
 static READY: AtomicIsize = AtomicIsize::new(0);
 static OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 static LOG_LAST: AtomicU64 = AtomicU64::new(0);
+static LAST_KEY: AtomicU64 = AtomicU64::new(0); // when a key last moved; never which one
+static INPUT_HWND: AtomicIsize = AtomicIsize::new(0);
 static RAW_OK: AtomicBool = AtomicBool::new(false); // passive Raw Input mouse observation registered
 static RAW_FAILED: AtomicBool = AtomicBool::new(false); // reading raw input failed: stop observing, show pointer
 static PAUSED: AtomicBool = AtomicBool::new(false); // USER_PAUSED || AUTO_PAUSED: normal pointer, overlay hidden
@@ -114,10 +117,11 @@ struct Settings {
     when_video: bool,
     when_present: bool,
     when_shot: bool,
+    when_typing: bool,
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, when_shot: false, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, when_shot: false, when_typing: false, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -148,6 +152,7 @@ fn parse_settings(text: &str) -> Settings {
             "when.video" => if let Some(b) = flag { s.when_video = b; },
             "when.present" => if let Some(b) = flag { s.when_present = b; },
             "when.shot" => if let Some(b) = flag { s.when_shot = b; },
+            "when.typing" => if let Some(b) = flag { s.when_typing = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -188,6 +193,7 @@ fn save_settings(s: &Settings) -> bool {
     text.push_str(&format!("when.video={}\n", s.when_video as u8));
     text.push_str(&format!("when.present={}\n", s.when_present as u8));
     text.push_str(&format!("when.shot={}\n", s.when_shot as u8));
+    text.push_str(&format!("when.typing={}\n", s.when_typing as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -204,7 +210,7 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"when.present\":{},\"when.shot\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"when.present\":{},\"when.shot\":{},\"when.typing\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
@@ -214,6 +220,7 @@ fn settings_json(s: &Settings) -> String {
         s.when_video,
         s.when_present,
         s.when_shot,
+        s.when_typing,
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
@@ -474,12 +481,22 @@ unsafe fn read_u64(off: usize) -> u64 {
 /// Raw Input reports the physical buttons; when Windows has left/right swapped (SM_SWAPBUTTON)
 /// they are mapped to logical buttons here, the way Windows delivers them to apps.
 unsafe fn on_raw_input(lparam: isize, pos: POINT) {
+    let hdr = std::mem::size_of::<RAWINPUTHEADER>() as u32;
+    // Ask for the header alone first: for a keyboard that is all we ever read, never the key.
+    let mut head: RAWINPUTHEADER = std::mem::zeroed();
+    let mut head_size = hdr;
+    if GetRawInputData(lparam as HRAWINPUT, RID_HEADER, &mut head as *mut _ as *mut c_void, &mut head_size, hdr) == u32::MAX {
+        return;
+    }
+    if head.dwType == RIM_TYPEKEYBOARD {
+        LAST_KEY.store(GetTickCount64(), SeqCst);
+        return;
+    }
     // Paused: the overlay is hidden and click handling is stopped; nothing may queue up
     // for Resume.
     if PAUSED.load(SeqCst) {
         return;
     }
-    let hdr = std::mem::size_of::<RAWINPUTHEADER>() as u32;
     let mut size = 0u32;
     let ask = GetRawInputData(lparam as HRAWINPUT, RID_INPUT, ptr::null_mut(), &mut size, hdr);
     if ask == u32::MAX || size == 0 {
@@ -675,6 +692,7 @@ fn session_thread() {
             RAW_FAILED.store(true, SeqCst);
             log(&format!("raw input registration failed (err {}); fallback: normal pointer stays visible", GetLastError()));
         }
+        INPUT_HWND.store(hwnd as isize, SeqCst);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
             if msg.message == WM_INPUT {
@@ -1079,15 +1097,42 @@ fn rules_match(s: &Settings) -> Option<bool> {
             None => unknown = true,
         }
     }
+    // A key in the last moment; the usual one-second wait then applies.
+    let key = LAST_KEY.load(SeqCst);
+    if s.when_typing && key != 0 && unsafe { GetTickCount64() }.saturating_sub(key) < 2 * RULES_POLL_MS {
+        return Some(true);
+    }
     (!unknown).then_some(false)
+}
+
+/// Keyboard activity is observed only while the Typing switch is on.
+fn listen_for_typing(on: bool) -> bool {
+    let hwnd = INPUT_HWND.load(SeqCst) as HWND;
+    if hwnd.is_null() {
+        return false;
+    }
+    let dev = RAWINPUTDEVICE {
+        usUsagePage: 0x01,
+        usUsage: 0x06,
+        dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+        hwndTarget: if on { hwnd } else { ptr::null_mut() },
+    };
+    let ok = unsafe { RegisterRawInputDevices(&dev, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32) } != 0;
+    log(&format!("rules: keyboard listening on={on} ok={ok}"));
+    ok
 }
 
 fn rules_thread(app: AppHandle) {
     let mut last_match = Instant::now();
     let mut wanted = false;
+    let mut listening = false;
     loop {
         std::thread::sleep(Duration::from_millis(RULES_POLL_MS));
         let s = current_settings();
+        if s.when_typing != listening && listen_for_typing(s.when_typing) {
+            listening = s.when_typing;
+            LAST_KEY.store(0, SeqCst);
+        }
         match rules_match(&s) {
             Some(true) => {
                 wanted = true;
@@ -1327,6 +1372,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "when.video" => s.when_video = flag,
             "when.present" => s.when_present = flag,
             "when.shot" => s.when_shot = flag,
+            "when.typing" => s.when_typing = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
