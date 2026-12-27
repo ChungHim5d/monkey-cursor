@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2_app_kit::{
-    NSColor, NSEvent, NSEventMask, NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWorkspace,
-    NSWorkspaceDidActivateApplicationNotification,
+    NSColor, NSEvent, NSEventMask, NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
+    NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_foundation::{
     NSActivityOptions, NSNotification, NSOperationQueue, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer,
@@ -82,25 +82,29 @@ struct Settings {
     walk_hug: bool,
     volume: bool,
     theme: u8, // 0 follows the system, 1 light, 2 dark
+    in_captures: bool, // show Punch in screenshots and recordings
+    update_auto: bool, // check for a newer release when Monkey Cursor starts
 }
 
 impl Settings {
     // the normal pointer until the red dot has been tried on real Macs
-    const DEFAULT: Settings = Settings { pointer_dot: false, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, theme: 0 };
+    const DEFAULT: Settings = Settings { pointer_dot: false, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, theme: 0, in_captures: true, update_auto: true };
 
     fn set(&mut self, key: &str, value: &str) {
-        let on = value == "true";
+        let flag = match value { "1" | "true" | "on" => Some(true), "0" | "false" | "off" => Some(false), _ => None };
         match (key, value) {
             ("pointer", "dot" | "normal") => self.pointer_dot = value == "dot",
             ("size", "small") => self.size = 0,
             ("size", "medium") => self.size = 1,
             ("size", "large") => self.size = 2,
-            ("walk.drag", _) => self.walk_drag = on,
-            ("walk.carry", _) => self.walk_carry = on,
-            ("walk.hug", _) => self.walk_hug = on,
-            ("volume", _) => self.volume = on,
+            ("walk.drag", _) => if let Some(b) = flag { self.walk_drag = b },
+            ("walk.carry", _) => if let Some(b) = flag { self.walk_carry = b },
+            ("walk.hug", _) => if let Some(b) = flag { self.walk_hug = b },
+            ("volume", _) => if let Some(b) = flag { self.volume = b },
             ("theme", "light") => self.theme = 1,
             ("theme", "dark") => self.theme = 2,
+            ("show.captures", _) => if let Some(b) = flag { self.in_captures = b },
+            ("update.auto", _) => if let Some(b) = flag { self.update_auto = b },
             _ => {}
         }
     }
@@ -111,8 +115,9 @@ impl Settings {
 
     fn to_file(&self) -> String {
         format!(
-            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ntheme={}\n",
-            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name()
+            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ntheme={}\nshow.captures={}\nupdate.auto={}\n",
+            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name(),
+            self.in_captures, self.update_auto
         )
     }
 
@@ -126,8 +131,9 @@ impl Settings {
 
     fn to_json(&self, blocked: bool) -> String {
         format!(
-            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":false,\"blocked\":{blocked},\"captures\":true,\"captures.note\":\"\",\"update.auto\":false,\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[]}}",
-            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name(), env!("CARGO_PKG_VERSION")
+            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{blocked},\"captures\":{},\"captures.note\":\"\",\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[]}}",
+            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, autostart(),
+            self.in_captures, self.update_auto, self.theme_name(), env!("CARGO_PKG_VERSION")
         )
     }
 }
@@ -138,6 +144,39 @@ fn settings_path() -> Option<PathBuf> {
 
 fn current_settings() -> Settings {
     SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+// ---- start with the computer: a Login Item plist is the only record, so it is off until switched on ----
+const AGENT_LABEL: &str = "com.monkeycursor.app";
+
+fn agent_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/LaunchAgents").join(format!("{AGENT_LABEL}.plist")))
+}
+
+fn autostart() -> bool {
+    agent_path().is_some_and(|p| p.is_file())
+}
+
+/// launchd loads ~/Library/LaunchAgents at the next login. Loading it now would start a second Punch.
+fn write_agent() -> bool {
+    let (Some(path), Ok(exe)) = (agent_path(), std::env::current_exe()) else { return false };
+    let exe = exe.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let plist = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key><string>{AGENT_LABEL}</string>\n  <key>ProgramArguments</key><array><string>{exe}</string></array>\n  <key>RunAtLoad</key><true/>\n</dict>\n</plist>\n"
+    );
+    path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&path, plist).is_ok()
+}
+
+fn set_autostart(on: bool) {
+    let ok = if on {
+        write_agent()
+    } else {
+        match agent_path() {
+            Some(path) => std::fs::remove_file(&path).is_ok() || !path.exists(),
+            None => false,
+        }
+    };
+    log(&format!("start with the computer: on={on} ok={ok}"));
 }
 
 /// Small log in ~/Library/Logs. Never pass pointer positions or anything personal.
@@ -422,7 +461,7 @@ fn note(msg: String) {
     let _ = msg; // bridge.js notes carry click positions, so the Mac log drops them
 }
 
-// Settings page and update check (same page and wording as Windows; no settings window on Mac yet).
+// Settings page and update check (same page and wording as Windows).
 const RELEASES_API: &str = "https://api.github.com/repos/ChungHim5d/monkey-cursor/releases/latest";
 const RELEASES_PAGE: &str = "https://github.com/ChungHim5d/monkey-cursor/releases/latest";
 
@@ -465,13 +504,58 @@ fn open_release_page() {
     let _ = std::process::Command::new("/usr/bin/open").arg(RELEASES_PAGE).spawn();
 }
 
+/// Once at startup (when "Check for updates when Monkey Cursor starts" is on): says nothing
+/// when offline, on errors or with no release. Same dialog and wording as Windows.
+fn update_thread() {
+    let new = match fetch_latest() {
+        Ok(Some(new)) => new,
+        Ok(None) => {
+            log("update: nothing newer");
+            return;
+        }
+        Err(()) => {
+            log("update: no answer (offline or no release)");
+            return;
+        }
+    };
+    log(&format!("update: {new} available"));
+    let script = format!(
+        "display dialog \"Monkey Cursor {new} is available\" with title \"Monkey Cursor update\" buttons {{\"Later\", \"Download\"}} default button \"Later\""
+    );
+    let pressed = std::process::Command::new("/usr/bin/osascript")
+        .args(["-e", &script])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let download = pressed.contains("button returned:Download");
+    log(&format!("update: dialog answered download={download}"));
+    if download {
+        open_release_page();
+    }
+}
+
+// ---- show Punch in screenshots and recordings: only his own overlay is ever hidden ----
+fn apply_captures(app: &AppHandle, show: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        if let Ok(ptr) = win.ns_window() {
+            let w: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+            w.setSharingType(if show { NSWindowSharingType::ReadOnly } else { NSWindowSharingType::None });
+        }
+    }
+    log(&format!("captures: show={show}"));
+}
+
 #[tauri::command]
 fn get_settings() -> String {
     current_settings().to_json(pointer::blocked())
 }
 
 #[tauri::command]
-fn set_setting(key: String, value: String) -> String {
+fn set_setting(app: AppHandle, key: String, value: String) -> String {
+    if key == "autostart" {
+        set_autostart(value == "true");
+        return get_settings();
+    }
     let (before, after) = {
         let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
         let before = s.clone();
@@ -485,6 +569,9 @@ fn set_setting(key: String, value: String) -> String {
             if !saved {
                 log("settings: could not save");
             }
+        }
+        if key == "show.captures" {
+            apply_captures(&app, after.in_captures);
         }
     }
     get_settings()
@@ -512,9 +599,9 @@ fn open_settings(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    // the rows for things the Mac build does not do are left out
+    // the "Use my normal pointer when…" rows are Windows-only
     let mut script = String::from(
-        "addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='section[aria-labelledby=h-normal],section[aria-labelledby=h-shots],label:has(#autostart),label:has(#update-auto){display:none!important}';document.head.appendChild(s)});",
+        "addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='section[aria-labelledby=h-normal]{display:none!important}';document.head.appendChild(s)});",
     );
     let theme = current_settings().theme;
     if theme != 0 {
@@ -691,6 +778,9 @@ pub fn run() {
     if let Some(text) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = Settings::from_file(&text);
     }
+    if autostart() {
+        write_agent(); // keeps the Login Item pointing at this copy if the app was moved
+    }
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -736,6 +826,7 @@ pub fn run() {
             }
             win.show()?;
             log("overlay shown beside the normal pointer");
+            apply_captures(app.handle(), current_settings().in_captures);
             install_hotkeys();
             install_mouse_monitor();
             if let Some(win) = app.get_webview_window("main") {
@@ -760,6 +851,11 @@ pub fn run() {
                     _ => {}
                 })
                 .build(app)?;
+            if current_settings().update_auto {
+                std::thread::spawn(update_thread);
+            } else {
+                log("update: automatic check at start is off");
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || volume_loop(handle));
             Ok(())
@@ -806,6 +902,22 @@ mod tests {
         s.set("pointer", "nonsense");
         assert!(s.pointer_dot);
         assert!(s.to_json(true).contains("\"pointer\":\"dot\",\"size\":\"large\""));
+    }
+
+    #[test]
+    fn captures_and_startup_update_default_on_and_round_trip() {
+        assert!(Settings::DEFAULT.in_captures && Settings::DEFAULT.update_auto);
+        assert!(Settings::from_file("").in_captures && Settings::from_file("").update_auto);
+        assert!(!Settings::from_file("show.captures=0\nupdate.auto=0\n").in_captures);
+        assert!(!Settings::from_file("show.captures=0").update_auto);
+        let mut s = Settings::DEFAULT;
+        s.set("show.captures", "false");
+        s.set("update.auto", "false");
+        assert_eq!(Settings::from_file(&s.to_file()), s);
+        let j = s.to_json(false);
+        assert!(j.contains("\"captures\":false,\"captures.note\":\"\",\"update.auto\":false"), "{j}");
+        let j = Settings::DEFAULT.to_json(false);
+        assert!(j.contains("\"captures\":true,\"captures.note\":\"\",\"update.auto\":true"), "{j}");
     }
 
     #[test]
