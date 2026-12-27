@@ -22,6 +22,9 @@ nothing and never hides the pointer. Windows crates are `[target.'cfg(windows)'.
 Binaries: `desktop/target/release/monkey-cursor.exe` and `mc-watch.exe` beside it.
 Rebuild after `index.html` changes (it is embedded at compile time).
 
+Do not hand out these binaries: they hold this PC's folder paths. Use `release.py` (below).
+After a dependency or toolchain change run `python tests/make_licences.py`.
+
 ## Run
 
 Double-click `monkey-cursor.exe` (or run it from a terminal). A normal double-click
@@ -378,8 +381,9 @@ version shows a dialog: **Download** opens the release page, **Later** closes it
 
 ## Installer (current user, no administrator prompt)
 
-After `cargo build --release`, run NSIS's `makensis installer.nsi` in `desktop/`. It writes
-`target/release/Monkey-Cursor-Setup-0.1.0.exe`, which installs to
+`python desktop/release.py` builds the programs without private paths, checks them
+(`tests/check_paths.py`) and runs NSIS. It writes
+`target/release/Monkey-Cursor-Setup-1.0.0.exe`, which installs to
 `%LOCALAPPDATA%\Programs\Monkey Cursor`. Settings → **Start with the computer** (off by default) adds
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.

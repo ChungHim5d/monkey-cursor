@@ -1,6 +1,17 @@
 # Licences of what we ship
 
-Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the Rust standard library (MIT OR Apache-2.0), Microsoft's WebView2 loader (BSD-3-Clause) and the crates below. The installer is built with NSIS (zlib licence). The WebView2 runtime is part of Windows and is not shipped.
+Monkey Cursor itself is MIT (`LICENSE`). Full third-party texts: `THIRD-PARTY-LICENCES.txt`
+and `RUST-STD-COPYRIGHT.html`; both are installed with the program.
+
+- Rust standard library (rustc 1.98.0 (88d9e12ae 2026-08-18)), MIT OR Apache-2.0.
+- Microsoft WebView2 loader (SDK 1.0.3800.47, linked into `monkey-cursor.exe`), BSD-3-Clause.
+- Microsoft Visual C++ runtime, linked into both programs under the Visual Studio licence terms
+  for distributable code; it has no separate notice file.
+- NSIS (installer and uninstaller), zlib/libpng licence.
+- The WebView2 runtime is part of Windows and is not shipped.
+
+The 131 Rust crates compiled into the programs (MPL-2.0 ones are unmodified; their source
+is at `https://crates.io/crates/<name>/<version>`):
 
 | Crate | Version | Licence |
 |---|---|---|
@@ -9,43 +20,28 @@ Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the R
 | alloc-stdlib | 0.3.0 | BSD-3-Clause |
 | anyhow | 1.0.105 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
-| bit-set | 0.11.1 | Apache-2.0 OR MIT |
-| bit-vec | 0.10.2 | Apache-2.0 OR MIT |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
 | brotli | 9.1.6 | BSD-3-Clause AND MIT |
 | brotli-decompressor | 6.4.2 | BSD-3-Clause/MIT |
 | bytes | 1.12.2 | MIT |
-| camino | 1.2.6 | MIT OR Apache-2.0 |
-| cargo-platform | 0.3.5 | MIT OR Apache-2.0 |
-| cargo_metadata | 0.23.1 | MIT |
 | cfb | 0.14.0 | MIT |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cookie | 0.18.4 | MIT OR Apache-2.0 |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 |
-| cssparser | 0.38.0 | MPL-2.0 |
 | ctor | 1.0.15 | Apache-2.0 OR MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
-| derive_more | 2.1.1 | MIT |
 | dirs | 7.0.0 | MIT OR Apache-2.0 |
 | dirs-sys | 0.5.0 | MIT OR Apache-2.0 |
-| dom_query | 0.30.1 | MIT |
 | dpi | 0.1.2 | Apache-2.0 AND MIT |
-| dtoa | 1.0.11 | MIT OR Apache-2.0 |
-| dtoa-short | 0.3.5 | MPL-2.0 |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
-| dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | erased-serde | 0.4.12 | MIT OR Apache-2.0 |
 | fnv | 1.0.7 | Apache-2.0 / MIT |
-| foldhash | 0.2.0 | Zlib |
 | form_urlencoded | 1.2.3 | MIT OR Apache-2.0 |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 |
-| getrandom | 0.4.4 | MIT OR Apache-2.0 |
 | glob | 0.3.4 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
-| heck | 0.5.0 | MIT OR Apache-2.0 |
-| html5ever | 0.40.1 | MIT OR Apache-2.0 |
 | http | 1.6.0 | MIT OR Apache-2.0 |
 | icu_collections | 2.4.0 | Unicode-3.0 |
 | icu_locale_core | 2.4.0 | Unicode-3.0 |
@@ -66,12 +62,9 @@ Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the R
 | litemap | 0.8.3 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
-| markup5ever | 0.40.0 | MIT OR Apache-2.0 |
 | memchr | 2.8.4 | Unlicense OR MIT |
 | mime | 0.3.18 | MIT OR Apache-2.0 |
-| mio | 1.2.6 | MIT |
 | muda | 0.22.3 | Apache-2.0 OR MIT |
-| new_debug_unreachable | 1.0.6 | MIT |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
 | option-ext | 0.2.0 | MPL-2.0 |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
@@ -83,19 +76,13 @@ Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the R
 | plist | 1.11.0 | MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
-| precomputed-hash | 0.1.1 | MIT |
-| proc-macro2 | 1.0.112 | MIT OR Apache-2.0 |
 | quick-xml | 0.42.0 | MIT |
-| quote | 1.0.47 | MIT OR Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | regex | 1.13.2 | MIT OR Apache-2.0 |
 | regex-automata | 0.4.19 | MIT OR Apache-2.0 |
 | regex-syntax | 0.8.12 | MIT OR Apache-2.0 |
-| rustc-hash | 2.1.5 | Apache-2.0 OR MIT |
 | same-file | 1.0.6 | Unlicense/MIT |
-| schemars | 0.8.22 | MIT |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 |
-| selectors | 0.41.0 | MPL-2.0 |
 | semver | 1.0.28 | MIT OR Apache-2.0 |
 | serde | 1.0.230 | MIT OR Apache-2.0 |
 | serde-untagged | 0.1.9 | MIT OR Apache-2.0 |
@@ -104,18 +91,14 @@ Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the R
 | serde_spanned | 1.1.3 | MIT OR Apache-2.0 |
 | serde_with | 3.25.0 | MIT OR Apache-2.0 |
 | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 |
-| servo_arc | 0.5.0 | MIT OR Apache-2.0 |
 | siphasher | 1.0.6 | MIT OR Apache-2.0 |
 | smallvec | 1.16.7 | MIT OR Apache-2.0 |
-| socket2 | 0.6.7 | MIT OR Apache-2.0 |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 |
-| string_cache | 0.11.0 | MIT OR Apache-2.0 |
 | tao | 0.38.0 | Apache-2.0 |
 | tauri | 2.13.1 | Apache-2.0 OR MIT |
 | tauri-runtime | 2.13.1 | Apache-2.0 OR MIT |
 | tauri-runtime-wry | 2.14.0 | Apache-2.0 OR MIT |
 | tauri-utils | 2.11.1 | Apache-2.0 OR MIT |
-| tendril | 0.5.1 | MIT OR Apache-2.0 |
 | thiserror | 2.0.24 | MIT OR Apache-2.0 |
 | time | 0.3.55 | MIT OR Apache-2.0 |
 | time-core | 0.1.9 | MIT OR Apache-2.0 |
@@ -127,7 +110,6 @@ Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the R
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 |
 | tray-icon | 0.27.0 | MIT OR Apache-2.0 |
 | typeid | 1.0.3 | MIT OR Apache-2.0 |
-| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
 | url | 2.5.9 | MIT OR Apache-2.0 |
 | urlpattern | 0.6.0 | MIT |
@@ -136,7 +118,6 @@ Monkey Cursor itself is MIT (`LICENSE`). The Windows programs also contain the R
 | uuid | 1.30.0 | Apache-2.0 OR MIT |
 | walkdir | 2.5.1 | Unlicense/MIT |
 | web-time | 1.1.0 | MIT OR Apache-2.0 |
-| web_atoms | 0.3.0 | MIT OR Apache-2.0 |
 | webview2-com | 0.39.1 | MIT |
 | webview2-com-sys | 0.39.1 | MIT |
 | winapi-util | 0.1.11 | Unlicense OR MIT |

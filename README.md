@@ -6,7 +6,7 @@ A cartoon baby macaque, inspired by Punch of Ichikawa City Zoo, who becomes your
 
 ## Install (Windows)
 
-1. Download `Monkey-Cursor-Setup-0.1.0.exe` from the Releases page and run it.
+1. Download `Monkey-Cursor-Setup-1.0.0.exe` from the Releases page and run it.
 2. It installs for your account only, with no administrator prompt.
 
 **Windows warning:** the installer is not code-signed, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**, only if you got the file from this project's Releases page.

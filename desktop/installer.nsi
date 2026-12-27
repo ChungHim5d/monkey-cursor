@@ -3,7 +3,7 @@
 Unicode true
 !include MUI2.nsh
 !define NAME "Monkey Cursor"
-!define VERSION "0.1.0"
+!define VERSION "1.0.0"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${NAME}"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 
@@ -52,6 +52,8 @@ Section
   File "target\release\mc-watch.exe"
   File "..\LICENSE"
   File "..\docs\LICENCES.md"
+  File "..\docs\THIRD-PARTY-LICENCES.txt"
+  File "..\docs\RUST-STD-COPYRIGHT.html"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\monkey-cursor.exe"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "${NAME}"
@@ -72,6 +74,8 @@ Section "Uninstall"
   Delete "$INSTDIR\mc-watch.exe"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\LICENCES.md"
+  Delete "$INSTDIR\THIRD-PARTY-LICENCES.txt"
+  Delete "$INSTDIR\RUST-STD-COPYRIGHT.html"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   RMDir /r "$LOCALAPPDATA\com.monkeycursor.app" ; WebView2 cache; saved settings are kept

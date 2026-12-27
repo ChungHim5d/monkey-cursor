@@ -701,7 +701,7 @@ window.__TAURI__ = {core: {invoke: (n, a) => Promise.resolve(n === 'note' ? NOTE
 
 
 def check_chase():
-    log("== chase (headless): immediate tap, uninterrupted chase, held contact, restart and fixed burst ==")
+    log("== chase (headless): immediate tap, uninterrupted chase, contact, restart and fixed burst ==")
     import io
     from PIL import Image
     from playwright.sync_api import sync_playwright
@@ -735,7 +735,8 @@ def check_chase():
                 aim(840, 360)
                 idle_rate = rate()
                 # The click is far outside Punch's canvas and the pointer has already moved on.
-                page.evaluate("([x,y]) => EDGES.push(1,x,y)", [720*k, 140*k])
+                # Press and release together: holding it this far from the pointer would be a drag.
+                page.evaluate("([x,y]) => EDGES.push(1,x,y,-1,x,y)", [720*k, 140*k])
                 page.wait_for_function("NOTES.length === 1")
                 initial = page.evaluate("[pet.tap, pet.paw, desktopButtons, pet.x, goal.x]")
                 page.evaluate("draw()")
@@ -746,35 +747,35 @@ def check_chase():
                           if max(abs(a - b) for a, b in zip(img.getpixel((x, y)), ORD)) <= 12]
                 center = tuple(sum(axis) / len(axis) for axis in zip(*pixels)) if pixels else None
                 tap_rate = rate()
-                page.evaluate("for (let i = 0; i < 50; i++) update(1/60); draw()")
-                held = page.evaluate("[pet.tap, desktopButtons, pet.paw]")
+                page.evaluate("for (let i = 0; i < 13; i++) update(1/60); draw()")   # tap .23: the contact pose
+                pose = page.evaluate("[pet.tap, desktopButtons, pet.paw]")
                 spot = page.evaluate("[Math.round(pet.x), Math.round(pet.y)]")
                 img = Image.open(io.BytesIO(page.screenshot(clip={"x": spot[0]-12, "y": spot[1]-12,
                                                                  "width": 24, "height": 24}))).convert("RGB")
                 contact = skin_hand_offset(img, k)
                 aim(440, 360)
-                held_rate = rate()
-                # A second press during a held pose starts the new tap immediately.
-                page.evaluate("([x,y]) => EDGES.push(-1,0,0,3,x,y,-3,0,0)", [440*k, 360*k])
+                chase_rate = rate()
+                # A second click during a tap starts the new tap immediately.
+                page.evaluate("([x,y]) => EDGES.push(3,x,y,-3,x,y)", [440*k, 360*k])
                 page.wait_for_function("NOTES.length === 2 && desktopButtons === 0")
                 restarted = page.evaluate("[pet.tap, pet.paw]")
                 aim(900, 360)
-                released_rate = rate()
+                again_rate = rate()
                 page.evaluate("for (let i = 0; i < 36; i++) update(1/60); draw()")
                 aim(300, 360)
                 finished_rate = rate()
                 finished = page.evaluate("[pet.tap, pet.paw, NOTES.length]")
-                good = (initial[:3] == [0, -1, 1] and initial[4] - initial[3] > 400
+                good = (initial[:3] == [0, -1, 0] and initial[4] - initial[3] > 400
                         and center is not None and max(map(abs, center)) <= 1
-                        and held == [.24, 1, -1] and contact is not None
+                        and abs(pose[0] - 14/60) < .001 and pose[1:] == [0, -1] and contact is not None
                         and max(map(abs, contact)) <= HAND_TOL_CSS * k
                         and restarted == [0, 1] and finished[0] > .5 and finished[1:] == [1, 2]
                         and all(abs(got-want) < .01 for got, want in
-                                zip((idle_rate, tap_rate, held_rate, released_rate, finished_rate), (11, 30, 30, 30, 11)))
+                                zip((idle_rate, tap_rate, chase_rate, again_rate, finished_rate), (11, 30, 30, 30, 11)))
                         and not errors)
                 log(f"{'PASS' if good else 'FAIL'} chase scale={k} fallback={fallback} initial={initial} "
-                    f"burst_center_px={center} held={held} contact_px={contact} restart={restarted} finished={finished} "
-                    f"rates={[round(x, 2) for x in (idle_rate,tap_rate,held_rate,released_rate,finished_rate)]} errors={errors}")
+                    f"burst_center_px={center} pose={pose} contact_px={contact} restart={restarted} finished={finished} "
+                    f"rates={[round(x, 2) for x in (idle_rate,tap_rate,chase_rate,again_rate,finished_rate)]} errors={errors}")
                 ok = ok and good
                 page.close()
         browser.close()
