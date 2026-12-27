@@ -46,9 +46,12 @@ screencapture -x -C "$OUT/after.png"
 if d=$("$P" diff "$OUT/before.png" "$OUT/after.png"); then say "PASS screenshot (desktop visible, something drawn at pointer): $d"
 else say "FAIL screenshot: $d"; fi
 "$P" move -450 -250; sleep 3
-"$P" windows "$pid" -450 -250 | head -1 | sed "s/^/INFO after 3 s: /" | tee -a "$RESULT"; sleep 2
+"$P" windows "$pid" -450 -250 | head -2 | sed "s/^/INFO after 3 s: /" | tee -a "$RESULT"; sleep 2
 if d=$("$P" windows "$pid" -450 -250); then say "PASS window follows near the screen edge: $d"; else say "FAIL window follows near the screen edge: $d"; fi
 screencapture -x -C "$OUT/edge.png"
+# and arriving there by moving, as a hand does, not by jumping
+"$P" wiggle 3; "$P" move -450 -250; sleep 5
+if d=$("$P" windows "$pid" -450 -250); then say "PASS window at the edge after moving there: $d"; else say "FAIL window at the edge after moving there: $d"; fi
 
 # synthetic input: whether it arrived is judged from these pictures
 "$P" move 220 0; sleep 2; "$P" drag 6 & w=$!; sleep 4; screencapture -x -C "$OUT/drag.png"; wait $w; sleep 2

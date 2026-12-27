@@ -21,6 +21,7 @@ switch a[0] {
 case "move":  // offset from the centre of the main display
     CGWarpMouseCursorPosition(at(Double(a[1])!, Double(a[2])!))
     mouse(.mouseMoved, at(Double(a[1])!, Double(a[2])!))
+    usleep(200_000)  // an event posted just before exit can be lost
 case "wiggle":
     circle(Double(a[1])!, .mouseMoved)
 case "drag":  // left button held while moving, then held still long enough for a screenshot
@@ -35,6 +36,8 @@ case "scroll":  // a trackpad-like stream of pixel scroll events
 case "windows":  // checks the overlay sits where Punch belongs beside the pointer: offset (dx, dy)
     let want = at(Double(a[2])!, Double(a[3])!)  // window = pointer + beside (36,10) - (254,226)
     var found = false
+    // what the app reads; differs from `want` if the synthetic jump did not take
+    print("pointer reported=\(CGEvent(source: nil)!.location) wanted=\(want)")
     for w in CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
     where "\(w[kCGWindowOwnerPID as String]!)" == a[1] {
         let b = CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! CFDictionary)!
