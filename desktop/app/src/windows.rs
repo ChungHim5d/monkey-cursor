@@ -35,6 +35,7 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::MonitorFromWindow;
+use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::Controls::{
@@ -111,10 +112,11 @@ struct Settings {
     welcomed: bool, // the welcome window has been shown once
     when_battery: bool,
     when_video: bool,
+    when_present: bool,
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -143,6 +145,7 @@ fn parse_settings(text: &str) -> Settings {
             "welcomed" => if let Some(b) = flag { s.welcomed = b; },
             "when.battery" => if let Some(b) = flag { s.when_battery = b; },
             "when.video" => if let Some(b) = flag { s.when_video = b; },
+            "when.present" => if let Some(b) = flag { s.when_present = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -181,6 +184,7 @@ fn save_settings(s: &Settings) -> bool {
     );
     text.push_str(&format!("when.battery={}\n", s.when_battery as u8));
     text.push_str(&format!("when.video={}\n", s.when_video as u8));
+    text.push_str(&format!("when.present={}\n", s.when_present as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -197,7 +201,7 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"when.present\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
@@ -205,6 +209,7 @@ fn settings_json(s: &Settings) -> String {
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
         s.when_battery,
         s.when_video,
+        s.when_present,
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
@@ -1052,6 +1057,17 @@ fn rules_match(s: &Settings) -> Option<bool> {
             None => unknown = true,
         }
     }
+    if s.when_present {
+        if full && front.as_deref() == Some("powerpnt.exe") {
+            return Some(true);
+        }
+        let mut state = 0;
+        if unsafe { SHQueryUserNotificationState(&mut state) } != 0 || front.is_none() {
+            unknown = true;
+        } else if state == QUNS_PRESENTATION_MODE {
+            return Some(true);
+        }
+    }
     (!unknown).then_some(false)
 }
 
@@ -1298,6 +1314,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "volume" => s.volume = flag,
             "when.battery" => s.when_battery = flag,
             "when.video" => s.when_video = flag,
+            "when.present" => s.when_present = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
