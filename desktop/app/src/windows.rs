@@ -80,7 +80,6 @@ static LOG_LAST: AtomicU64 = AtomicU64::new(0);
 static RAW_OK: AtomicBool = AtomicBool::new(false); // passive Raw Input mouse observation registered
 static RAW_FAILED: AtomicBool = AtomicBool::new(false); // reading raw input failed: stop observing, show pointer
 static PAUSED: AtomicBool = AtomicBool::new(false); // paused from the tray: normal pointer, overlay hidden
-static REPLACE_MODE: AtomicBool = AtomicBool::new(false); // pointer mode at startup
 static REPLACE_LOCK: Mutex<()> = Mutex::new(()); // serialises hide/restore between poll_loop, the tray and settings
 static HOTKEY_TRIED: AtomicBool = AtomicBool::new(false); // RegisterHotKey has been attempted
 static POINTER_DOT: AtomicBool = AtomicBool::new(true); // saved pointer setting: Red dot (true) or My normal pointer (false)
@@ -1163,7 +1162,6 @@ pub fn run() {
     *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = saved;
     let replace = wants_dot();
     FALLBACK.store(!replace, SeqCst);
-    REPLACE_MODE.store(replace, SeqCst);
 
     // Shared objects the watcher attaches to. Single instance per session.
     let (hmap, revoke, ready);
