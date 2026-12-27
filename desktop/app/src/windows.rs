@@ -113,10 +113,11 @@ struct Settings {
     when_battery: bool,
     when_video: bool,
     when_present: bool,
+    when_shot: bool,
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, when_shot: false, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -146,6 +147,7 @@ fn parse_settings(text: &str) -> Settings {
             "when.battery" => if let Some(b) = flag { s.when_battery = b; },
             "when.video" => if let Some(b) = flag { s.when_video = b; },
             "when.present" => if let Some(b) = flag { s.when_present = b; },
+            "when.shot" => if let Some(b) = flag { s.when_shot = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -185,6 +187,7 @@ fn save_settings(s: &Settings) -> bool {
     text.push_str(&format!("when.battery={}\n", s.when_battery as u8));
     text.push_str(&format!("when.video={}\n", s.when_video as u8));
     text.push_str(&format!("when.present={}\n", s.when_present as u8));
+    text.push_str(&format!("when.shot={}\n", s.when_shot as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -201,7 +204,7 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"when.present\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"when.present\":{},\"when.shot\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
@@ -210,6 +213,7 @@ fn settings_json(s: &Settings) -> String {
         s.when_battery,
         s.when_video,
         s.when_present,
+        s.when_shot,
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
@@ -1068,6 +1072,13 @@ fn rules_match(s: &Settings) -> Option<bool> {
             return Some(true);
         }
     }
+    if s.when_shot {
+        match front.as_deref() {
+            Some("snippingtool.exe" | "screenclippinghost.exe") => return Some(true),
+            Some(_) => {}
+            None => unknown = true,
+        }
+    }
     (!unknown).then_some(false)
 }
 
@@ -1315,6 +1326,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "when.battery" => s.when_battery = flag,
             "when.video" => s.when_video = flag,
             "when.present" => s.when_present = flag,
+            "when.shot" => s.when_shot = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
