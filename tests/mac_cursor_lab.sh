@@ -29,10 +29,11 @@ type() {  # <ingredients>: type in TextEdit, stir the mouse, click, again and ag
 }
 if [ "$PART" = type ]; then for go in 1 2; do type window once; type window resize order once; type window; type window reset; type window reset pulse; done; fi
 [ "$PART" = dock ] || exit 0
-osascript -e 'tell application "System Events" to tell process "Dock" to get {position, size} of list 1' 2>&1 | tee -a $OUT/result.txt
+osascript -e 'tell application "System Events" to tell process "Dock" to get {position, size} of list 1' > $OUT/dock.txt 2>&1; say "dock at $(cat $OUT/dock.txt)"
+set -- $(tr -d , < $OUT/dock.txt); DX=$1; DY=$2; DW=$3; DH=$4
 dock() {  # <ingredients>: along the Dock, then away from it
-  $P move 0 0; $L 9 "$@" > $OUT/lab.txt & p=$!; sleep 1; s=""
-  for y in 766 750 735 720 705 690; do for x in 300 512 700; do $P moveto $x $y; s="$s $y/$x:$($P state $p | tr -dc '01=' | cut -c2)"; done; done
+  $P move 0 0; $L 14 "$@" > $OUT/lab.txt & p=$!; sleep 1; s=""
+  for y in $((DY + 5)) $((DY + DH / 2)) $((DY + DH - 5)); do for x in $((DX + 30)) $((DX + DW / 3)) $((DX + DW / 2)) $((DX + DW - 40)); do $P moveto $x $y; sleep 0.4; s="$s $y/$x:$($P state $p | tr -dc '01=' | cut -c2)"; done; done
   screencapture -x $OUT/dock.png; $P move 0 0; sleep 1; v="$($P state $p)"; wait
   say "dock  [$*] visible at y/x:$s | after leaving $v | $(cat $OUT/lab.txt)"
 }
