@@ -1,4 +1,4 @@
-"""Version 1.2.7 settings sheet: real version beside Check for updates, update states, Download,
+"""Version 1.2.8 settings sheet: real version beside Check for updates, update states, Download,
 auto-check switch, and the Light/Dark theme (which follows Windows until one is picked).
 
 Usage: python tests/update_test.py
@@ -18,7 +18,7 @@ window.__calls = [];
 window.__pendingCheck = null;
 window.__settings = {pointer:'dot', size:'medium', walks:{drag:true,carry:true,hug:true}, volume:true,
   autostart:false, blocked:false, 'when.battery':true, 'when.present':true, captures:true, 'captures.note':'',
-  'when.typing':false, 'update.auto':true, theme:'system', version:'1.2.7', apps:[]};
+  'when.typing':false, 'update.auto':true, theme:'system', version:'1.2.8', apps:[]};
 window.__TAURI__ = {core:{invoke:(name, args) => {
   window.__calls.push([name, args || null]);
   if (name === 'get_settings') return Promise.resolve(JSON.stringify(window.__settings));
@@ -96,7 +96,7 @@ def main():
         calls = pg.evaluate("window.__calls")
         out["saved_off"] = ["set_setting", {"key": "update.auto", "value": "false"}] in calls
         # setting update.auto false is shown as off; missing field defaults on
-        pg.evaluate("(() => { window.__settings['update.auto'] = false; window.__settings.version = '1.2.7'; })()")
+        pg.evaluate("(() => { window.__settings['update.auto'] = false; window.__settings.version = '1.2.8'; })()")
         pg.wait_for_timeout(1100)
         out["auto_off_shown"] = not pg.locator("#update-auto").is_checked()
         pg.evaluate("(() => { delete window.__settings['update.auto']; })()")
@@ -145,7 +145,7 @@ def main():
                                                  and ["set_setting", {"key": "theme", "value": saved}] in pg.evaluate("window.__calls"))
             pg.close()
         b.close()
-    good = (out["version"] == "Version 1.2.7" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
+    good = (out["version"] == "Version 1.2.8" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
             and out["auto_on"] and out["download_hidden_initial"]
             and out["checking"] == "Checking…" and out["disabled_while_checking"]
             and out["newest"] == "You have the newest version." and out["download_hidden_newest"] and out["enabled_after"]

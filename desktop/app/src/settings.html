@@ -644,7 +644,7 @@ function draw() {
   clock = 1;   // not in the middle of a blink
 
   // the little pictures are the same drawing, cropped: left, top, width, height round his feet
-  const CROPS = {hug: [-86, -136, 118, 148], walk: [-108, -138, 225, 150], drag: [-148, -138, 225, 150], carry: [-110, -138, 225, 150]};
+  const CROPS = {hug: [-88, -136, 130, 148], walk: [-108, -138, 225, 150], drag: [-148, -138, 225, 150], carry: [-110, -138, 225, 150]};
   for (const c of all('[data-pic]')) {
     const how = c.dataset.pic, [x, y, w, h] = CROPS[how], k = +(c.dataset.zoom || 1);
     Object.assign(pet, how === 'hug' ? rest : stride(how === 'walk' ? 'hug' : how)); draw();
@@ -659,7 +659,7 @@ function draw() {
     const want = mix(tall, wide, max(pet.drag, pet.carry, pet.call)) * (SIZES[settings.size] || 1);
     zoom = still || !zoom ? want : mix(zoom, want, 1 - Math.exp(-dt * 9));
     actor.style.transform = `scale(${zoom}) translateX(${mix(mix(20, 46, pet.drag), 0, pet.carry)}px)`;
-    draw();
+    const size = settings.size; settings.size = 'medium'; draw(); settings.size = size;
   }
   function advance(dt) {
     if ((left -= dt) > 0) { goal.x = X + 13; goal.y = Y + 9; pet.mode = walking; pet.moving = true; idle = 0; } else { goal.x = X; goal.y = Y; if (pet.voice >= VOICE) idle = min(idle, 1); }
