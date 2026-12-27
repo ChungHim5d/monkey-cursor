@@ -35,10 +35,10 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::Gdi::MonitorFromWindow;
-use windows_sys::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, SHQueryUserNotificationState, QUNS_PRESENTATION_MODE};
 use windows_sys::Win32::UI::Input::{RIDEV_REMOVE, RID_HEADER, RIM_TYPEKEYBOARD};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
-use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::Controls::{
     TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
 };
@@ -67,7 +67,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, LoadCursorW, OCR_APPSTARTING, OCR_WAIT, RegisterClassW, ShowWindow, CURSORINFO, CURSOR_SHOWING, HCURSOR, ICONINFO, IDC_APPSTARTING, IDC_WAIT, SW_HIDE, SW_SHOWNOACTIVATE, SetSystemCursor, SetWindowPos, SystemParametersInfoW,
     TranslateMessage, HICON, HWND_TOPMOST, OCR_NORMAL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
     RI_MOUSE_MIDDLE_BUTTON_UP, RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, SM_SWAPBUTTON, SPI_SETCURSORS,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_HOTKEY, WM_INPUT, WNDCLASSW, MSG,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CLOSE, WM_HOTKEY, WM_INPUT, FindWindowExW, WNDCLASSW, MSG,
 };
 
 const HOTKEY_MODS: u32 = 0x0001 | 0x0002 | 0x0004 | 0x4000; // Ctrl + Alt + Shift + no-repeat
@@ -1265,6 +1265,39 @@ fn tray_quit(app: &AppHandle) {
     app.exit(0);
 }
 
+// A close request without force (taskkill, the installer) goes to a visible window. While
+// paused the only one is tao's hidden-looking event window; closing that stops the event loop
+// but leaves the process running, so treat it as Quit.
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+unsafe extern "system" fn close_quits(hwnd: HWND, msg: u32, wp: usize, lp: isize, _id: usize, _data: usize) -> isize {
+    if msg == WM_CLOSE {
+        if let Some(app) = APP.get().cloned() {
+            std::thread::spawn(move || tray_quit(&app));
+            return 0;
+        }
+    }
+    DefSubclassProc(hwnd, msg, wp, lp)
+}
+
+/// Main thread only (a window can only be subclassed by the thread that owns it).
+unsafe fn guard_event_window(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    let class = wide("Tao Thread Event Target");
+    let mut hwnd: HWND = ptr::null_mut();
+    loop {
+        hwnd = FindWindowExW(ptr::null_mut(), hwnd, class.as_ptr(), ptr::null());
+        if hwnd.is_null() {
+            break;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == GetCurrentProcessId() && SetWindowSubclass(hwnd, Some(close_quits), 1, 0) != 0 {
+            log("close requests while paused will quit");
+        }
+    }
+}
+
 // ---- settings and welcome windows (one of each; closing them never quits Punch) ----
 fn open_settings(app: &AppHandle) {
     open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 940.0);
@@ -1497,6 +1530,7 @@ pub fn run() {
                 })
                 .build(app)?;
             log("tray icon added (running)");
+            unsafe { guard_event_window(app.handle()) };
             show_welcome_once(app.handle());
 
             // Start the watcher through its launcher, which detaches the real watcher so it is

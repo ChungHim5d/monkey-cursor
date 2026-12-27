@@ -1,11 +1,12 @@
 """Step D part 1 evidence: Windows tray icon and menu (Pause/Resume, Settings…, Quit).
 
-Usage: python tests/tray_test.py [icons|pause_resume|safe_mode|settings|revoke|quit|quit_paused|all]
+Usage: python tests/tray_test.py [icons|pause_resume|safe_mode|settings|revoke|quit|quit_paused|taskkill_paused|hotkey_paused|all]
 Drives the real tray popup menu with synthetic mouse clicks (the tray window receives the
 same mouse notification Explorer sends). Moves the real mouse briefly; restores the normal
 cursors and stops the processes it started in finally. Log: reports/tray-evidence.log
 (override with MC_TEST_LOG).
 """
+import subprocess
 import ctypes, ctypes.wintypes as wt, os, sys, tempfile, time
 from pathlib import Path
 
@@ -509,6 +510,30 @@ def check_quit_paused():
     return ok
 
 
+def check_taskkill_paused():
+    log("== taskkill_paused: a close request without force (as the installer sends) quits a paused Punch ==")
+    dt.park()
+    p = dt.Punch("tray-taskkill-paused", replace=True)
+    try:
+        if not dt.start_replace(p):
+            return False
+        wp = p.watcher_pid()
+        choose(find_tray_hwnd(p.pid), "Pause")
+        paused = p.wait_log("paused: was_replacing=true normal pointer restored=true", 3)
+        time.sleep(0.3)
+        subprocess.run(["taskkill", "/PID", str(p.pid)], capture_output=True)
+        try:
+            p.p.wait(5)
+        except Exception:
+            pass
+        exited, gone = not p.alive(), dt.wait_gone(wp, 2.5)
+        good = bool(paused) and exited and gone and dt.cursor_state() == "normal"
+        log(("PASS" if good else "FAIL") + f" taskkill while paused: exited={exited} watcher_gone={gone} cursor={dt.cursor_state()}")
+        return good
+    finally:
+        p.close(); dt.restore_cursors()
+
+
 def check_hotkey_paused():
     log("== hotkey_paused: Ctrl+Alt+Shift+M still quits while paused ==")
     dt.park()
@@ -726,6 +751,7 @@ TESTS = {
     "revoke": check_revoke,
     "quit": check_quit,
     "quit_paused": check_quit_paused,
+    "taskkill_paused": check_taskkill_paused,
     "hotkey_paused": check_hotkey_paused,
 }
 
