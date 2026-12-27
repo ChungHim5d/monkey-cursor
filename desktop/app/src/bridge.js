@@ -59,6 +59,9 @@
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', setup); else setup();
 
   let buttons = 0, lastX, lastY, petX = 0, petY = 0, busy = false, invoke = null;
+  // Any left-button drag: pressed while held, starts only after > ~12 physical px movement.
+  let press = null, dragging = false, osLeft = null, osUpTicks = 0;
+  const DRAG_PX = 12;
   // The web handler checks DOM ancestry, so dispatch on the body.
   const fire = (type, extra) => document.body.dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerType: 'mouse', clientX: petX, clientY: petY, ...extra}));
   function feed(s) {
@@ -71,18 +74,63 @@
       lastX = petX; lastY = petY;
       fire('pointermove', {buttons});
     }
+    let gotDown = false;
     for (let i = 6; i < s.length; i += 3) {
       const [edge, clickX, clickY] = [s[i], s[i + 1], s[i + 2]];
       if (edge === 100 || edge === -100) { wheelScroll(edge > 0 ? 1 : -1); continue; }
+      if (edge === 99) {
+        const downNow = clickX !== 0;
+        osUpTicks = downNow ? 0 : (osLeft === false ? osUpTicks + 1 : 1);
+        osLeft = downNow;
+        continue;
+      }
       const button = Math.abs(edge) - 1, down = edge > 0, bit = [1, 4, 2][button];
       buttons = down ? buttons | bit : buttons & ~bit;
       desktopButtons = buttons;
-      fire(down ? 'pointerdown' : 'pointerup', {button, buttons});
+      // Other buttons stay away from the page mid-drag: a tap would freeze over the drag pose, its release would drop it.
+      if (!(dragging && button)) fire(down ? 'pointerdown' : 'pointerup', {button, buttons});
       if (down) {
         burst = {x: clickX, y: clickY, start: clock};
         invoke('note', {msg: `click button=${button} paw=${pet.paw} tap=${pet.tap.toFixed(3)} phys=(${clickX},${clickY})`}).catch(() => {});
+        if (button === 0) { press = {x: clickX, y: clickY}; gotDown = true; osUpTicks = 0; }
+      } else if (button === 0) {
+        press = null;
+        endDrag("release");
       }
     }
+    // Missed release: Raw Input up edge never arrived but Windows has said the button is
+    // up for two ticks (not on the same tick as the down edge, which could lag one sample).
+    if (!gotDown && osLeft === false && osUpTicks >= 2 && (buttons & 1)) {
+      buttons &= ~1;
+      desktopButtons = buttons;
+      fire('pointerup', {button: 0, buttons});
+      press = null;
+      endDrag("button up");
+    }
+    // Any left-button drag: only while left is still held and the pointer moved > ~12 px
+    // since pressing. Normal clicks and double-clicks stay under the threshold.
+    if ((buttons & 1) && press && !dragging && Math.hypot(s[0] - press.x, s[1] - press.y) > DRAG_PX) {
+      startDrag();
+    }
+  }
+  // Approved file-drag pose (one hand on the red dot, the other dragging the toy; the file
+  // element stays hidden in the overlay) reused for every left-button drag. Reads only
+  // button state and position; never touches the real drag/drop.
+  function startDrag() {
+    if (paused || grab || pet.dizzy < DAZED) return;
+    pet.tap = 9;                      // a tap that turned into a drag is no longer a click
+    grab = [38, 20];
+    got = true;
+    if (pet.drag < .1) pet.trail = [88, -18];
+    dragging = true;
+    invoke('note', {msg: "drag start"}).catch(() => {});
+  }
+  function endDrag(reason) {
+    if (!dragging) return;
+    dragging = false;
+    grab = null;
+    got = false;
+    invoke('note', {msg: `drag end ${reason}`}).catch(() => {});
   }
   // Real mouse/touchpad wheel from the Raw Input watcher in main.rs. Every turn goes
   // through index.html's approved startScroll exactly like the page's own wheel handler:
@@ -141,8 +189,10 @@
       pet.voice = 9;   // and cancel any half-drawn volume reaction
       pet.scroll = 9; pet.high = 0; pet.vine = 0; pet.set = 0; pet.slide = 0;   // and any scroll
       loading = false; pet.load = 0;   // and any loading reaction (nothing while paused)
+      press = null; dragging = false; grab = null; got = false; osLeft = null; osUpTicks = 0;   // and any drag pose
     } else {
       lastX = lastY = undefined;   // first tick sends a fresh pointer position
+      press = null; osLeft = null; osUpTicks = 0;
       holdFrames(false);
       startLoop();
     }

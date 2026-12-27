@@ -34,7 +34,7 @@ use windows_sys::Win32::UI::Input::{
     GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT,
     RIM_TYPEMOUSE,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::RegisterHotKey;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, RegisterHotKey, VK_LBUTTON, VK_RBUTTON};
 use windows::core::{implement, PCWSTR};
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{
@@ -324,6 +324,15 @@ fn tick(clock: f64, px: f64, py: f64, iw: f64, ih: f64, dpr: f64, run: f64, movi
             }
         }
     }
+    // Sentinel triple (99, left button logically down 0/1, 0) lets the bridge notice a
+    // release whose Raw Input up edge was missed. Reads only the button state, never input
+    // contents; passive, no hooks.
+    let left = unsafe {
+        let swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        let vk = if swap { VK_RBUTTON } else { VK_LBUTTON };
+        if GetAsyncKeyState(vk as i32) as u16 & 0x8000 != 0 { 1.0 } else { 0.0 }
+    };
+    state.extend([99.0, left, 0.0]);
     state
 }
 

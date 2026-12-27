@@ -223,6 +223,43 @@ Automated scrolling evidence (uses synthetic wheel input, takes on-screen screen
 
 Writes `reports/scroll-evidence.log`.
 
+## Drag reaction (left-button drags)
+
+Owner rule: react to ANY left-button drag (the earlier confirmed-file-drag-only rule was
+cancelled). Punch watches the same passive Raw Input buttons and the pointer position, plus
+a passive button-up sample used only to notice a missed release; nothing is hooked or
+intercepted, and the real drag/drop is never blocked, delayed or changed.
+
+- Starts only while the left button is held and the pointer has moved more than about 12
+  physical px from where it was pressed. Normal clicks and double-clicks never trigger it.
+- Uses the approved file-drag pose: one hand on the red dot, the other dragging the toy.
+  No file is drawn (the file element stays hidden). He stays near the dot at chase speed 30
+  while the button is held.
+- Right and middle clicks during a drag do not reach Punch, so the pose stays.
+- On release the pose ends and he picks the toy back up. If the release edge is missed,
+  Windows' button-up state is noticed and he lets go within a couple of frames.
+- Nothing happens while paused; Pause cancels the pose and Resume starts fresh.
+
+### Part 2 owner checks by hand
+
+1. Run `monkey-cursor-test.exe --replace`. Drag a file from Desktop/Explorer to a folder
+   (test copies only): the file lands where you drop it, while Punch shows the drag pose
+   (hand on the dot, toy dragged along, no file drawn).
+2. Drag to select text, drag a window by its title bar and drag a slider: each works
+   normally; Punch shows the same drag pose while the left button is held and lets go on
+   release.
+3. Click and double-click things: the click tap works as before and the drag pose never
+   appears.
+4. Pause while not dragging, try dragging: nothing happens in Punch. Resume: drags work
+   again.
+
+Automated evidence (real OLE file/text drags, window move, slider, clicks, pose pixels):
+
+    python tests/drag_test.py all
+
+Writes `reports/drag-evidence.log` and screenshots `reports/drag-live-*.png`.
+The tests compile `tests/ole_drag_helper.cs` with the built-in .NET Framework csc.
+
 ## Loading reaction (part 2, loading only)
 
 Punch checks the cursor Windows reports about every 50 ms. It recognises the standard
