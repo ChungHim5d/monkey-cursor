@@ -1,21 +1,25 @@
-// All macOS code for Monkey Cursor (1.2.4 test build).
+// macOS code for Monkey Cursor (1.2.9 test build): windows, mouse, volume, menu, settings.
 //
-// The arrow is never hidden or replaced: Punch sits beside it. The overlay is a small
-// see-through window, the size of Punch's canvas, that moves with him (a full-screen one
-// lags on small Macs). mac.js is the page side. Nothing here needs a permission.
+// Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
+// screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
 use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
+use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::*};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::RcBlock;
 use objc2_app_kit::{NSColor, NSEvent, NSEventMask, NSScreenSaverWindowLevel, NSWindow, NSWindowCollectionBehavior};
+use objc2_foundation::{NSActivityOptions, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, LogicalPosition, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry};
+
+#[path = "mac_pointer.rs"]
+mod pointer;
 
 const LOCK_PATH: &str = "/tmp/monkey-cursor-lock-v1";
 const WINDOW: (f64, f64) = (640.0, 560.0); // W and H of Punch's canvas in index.html
@@ -27,6 +31,9 @@ extern "C" {
     fn CFRelease(cf: *const c_void);
     fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGDisplayBounds(display: u32) -> CGRect;
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
+    fn CGDisplayModeGetRefreshRate(mode: *mut c_void) -> f64;
 }
 
 #[repr(C)]
@@ -51,6 +58,82 @@ static INPUT: Mutex<VecDeque<(i8, (f64, f64))>> = Mutex::new(VecDeque::new());
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0)); // top-left of all displays together
 static HOTKEYS: AtomicU8 = AtomicU8::new(0); // which quit shortcuts registered
+static CLICKED: AtomicU64 = AtomicU64::new(0); // when a button last went down, ms since start
+static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(true); // tell the overlay
+static SETTINGS: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
+
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1000
+}
+
+// ---- settings: the same page, names and values as Windows; only what works on Mac ----
+#[derive(Clone, PartialEq, Debug)]
+struct Settings {
+    pointer_dot: bool,
+    size: u8, // 0 small, 1 medium, 2 large
+    walk_drag: bool,
+    walk_carry: bool,
+    walk_hug: bool,
+    volume: bool,
+    theme: u8, // 0 follows the system, 1 light, 2 dark
+}
+
+impl Settings {
+    // the normal pointer until the red dot has been tried on real Macs
+    const DEFAULT: Settings = Settings { pointer_dot: false, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, theme: 0 };
+
+    fn set(&mut self, key: &str, value: &str) {
+        let on = value == "true";
+        match (key, value) {
+            ("pointer", "dot" | "normal") => self.pointer_dot = value == "dot",
+            ("size", "small") => self.size = 0,
+            ("size", "medium") => self.size = 1,
+            ("size", "large") => self.size = 2,
+            ("walk.drag", _) => self.walk_drag = on,
+            ("walk.carry", _) => self.walk_carry = on,
+            ("walk.hug", _) => self.walk_hug = on,
+            ("volume", _) => self.volume = on,
+            ("theme", "light") => self.theme = 1,
+            ("theme", "dark") => self.theme = 2,
+            _ => {}
+        }
+    }
+
+    fn pointer_name(&self) -> &'static str { if self.pointer_dot { "dot" } else { "normal" } }
+    fn size_name(&self) -> &'static str { ["small", "medium", "large"][usize::from(self.size.min(2))] }
+    fn theme_name(&self) -> &'static str { ["system", "light", "dark"][usize::from(self.theme.min(2))] }
+
+    fn to_file(&self) -> String {
+        format!(
+            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ntheme={}\n",
+            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name()
+        )
+    }
+
+    fn from_file(text: &str) -> Settings {
+        let mut s = Settings::DEFAULT;
+        for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
+            s.set(key.trim(), value.trim());
+        }
+        s
+    }
+
+    fn to_json(&self, blocked: bool) -> String {
+        format!(
+            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":false,\"blocked\":{blocked},\"captures\":true,\"captures.note\":\"\",\"update.auto\":false,\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[]}}",
+            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name(), env!("CARGO_PKG_VERSION")
+        )
+    }
+}
+
+fn settings_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/MonkeyCursor/settings.txt"))
+}
+
+fn current_settings() -> Settings {
+    SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 /// Small log in ~/Library/Logs. Never pass pointer positions or anything personal.
 fn log(msg: &str) {
@@ -145,6 +228,9 @@ fn install_mouse_monitor() {
             26 if ev.buttonNumber() == 2 => -2,
             _ => 0,
         };
+        if (1..=3).contains(&edge) {
+            CLICKED.store(now_ms(), SeqCst);
+        }
         if edge != 0 && !PAUSED.load(SeqCst) {
             queue(edge, pointer_pos());
         }
@@ -217,16 +303,82 @@ fn volume_loop(app: AppHandle) {
     }
 }
 
+// ---- the native refresh timer: moves Punch's window and the pointer window, not JavaScript ----
+/// The same easing index.html uses for a mouse: fast while clicking, gentle otherwise.
+fn follow_step(at: (f64, f64), to: (f64, f64), dt: f64, clicking: bool) -> (f64, f64) {
+    let k = 1.0 - (-dt * if clicking { 30.0 } else { 11.0 }).exp();
+    let next = (at.0 + (to.0 - at.0) * k, at.1 + (to.1 - at.1) * k);
+    if (to.0 - next.0).hypot(to.1 - next.1) < 0.5 { to } else { next }
+}
+
+fn refresh_rate() -> f64 {
+    unsafe {
+        let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+        if mode.is_null() {
+            return 60.0;
+        }
+        let hz = CGDisplayModeGetRefreshRate(mode);
+        CFRelease(mode);
+        if hz >= 30.0 { hz } else { 60.0 } // built-in panels report 0
+    }
+}
+
+fn start_timer(win: WebviewWindow) {
+    let hz = refresh_rate();
+    let Ok(ptr) = win.ns_window() else {
+        log("no overlay window to move");
+        return;
+    };
+    // the overlay lives as long as the app
+    let punch: &'static NSWindow = unsafe { &*(ptr as *const NSWindow) };
+    let at = std::cell::Cell::new(None::<(f64, f64)>);
+    let last = std::cell::Cell::new(Instant::now());
+    let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
+        let dt = last.replace(Instant::now()).elapsed().as_secs_f64().min(0.05);
+        let paused = PAUSED.load(SeqCst);
+        pointer::frame(!paused && current_settings().pointer_dot, NSEvent::mouseLocation(), hz);
+        if paused {
+            return;
+        }
+        // the window sits so that SPOT in index.html is just beside the pointer (bridge.js BESIDE)
+        let (x, y) = pointer_pos();
+        let to = (x + 36.0 - 254.0, y + 10.0 - 226.0);
+        let clicking = NSEvent::pressedMouseButtons() != 0 || now_ms() - CLICKED.load(SeqCst) < 500;
+        let from = at.get();
+        let next = follow_step(from.unwrap_or(to), to, dt, clicking);
+        if from != Some(next) {
+            at.set(Some(next));
+            let main_height = unsafe { CGDisplayBounds(CGMainDisplayID()) }.size.height;
+            punch.setFrameOrigin(NSPoint::new(next.0, main_height - next.1 - WINDOW.1));
+        }
+    });
+    unsafe {
+        let timer = NSTimer::timerWithTimeInterval_repeats_block(1.0 / hz, true, &block);
+        NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes); // also while a menu is open
+    }
+    // App Nap would slow the timer, and the watcher would take that for a freeze
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+        &NSString::from_str("Following the pointer"),
+    );
+    std::mem::forget(activity);
+    log(&format!("following at {hz:.0} Hz"));
+}
+
 // ---- Tauri commands called by bridge.js, mac.js and the settings page ----
 #[tauri::command]
-fn tick(clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64, _moving: f64) -> Vec<f64> {
+fn tick(window: WebviewWindow, clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64, _moving: f64) -> Vec<f64> {
     let _ = clock;
+    if SETTINGS_CHANGED.swap(false, SeqCst) {
+        let json = current_settings().to_json(pointer::blocked());
+        let _ = window.eval(&format!("window.__mcSettings && window.__mcSettings({json})"));
+    }
     let (x, y) = pointer_pos();
     let (ux, uy) = origin();
     if let Ok(mut o) = ORIGIN.lock() {
         *o = (ux, uy);
     }
-    // the 1.0s: normal arrow visible beside Punch; page units are points already
+    // the 1.0s: Punch stands beside the pointer (dot or arrow); page units are points already
     let mut state = vec![x, y, ux, uy, 1.0, 1.0];
     if let Ok(mut edges) = INPUT.lock() {
         if PAUSED.load(SeqCst) {
@@ -240,13 +392,6 @@ fn tick(clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64
     let held = NSEvent::pressedMouseButtons() & 1 != 0;
     state.extend([99.0, if held { 1.0 } else { 0.0 }, 0.0]);
     state
-}
-
-/// Puts the small window where Punch is (page coordinates).
-#[tauri::command]
-fn follow(window: WebviewWindow, x: f64, y: f64) {
-    let (ox, oy) = ORIGIN.lock().map(|o| *o).unwrap_or_default();
-    let _ = window.set_position(LogicalPosition::new(ox + x, oy + y));
 }
 
 /// Frames drawn per second, for judging lag from a tester's log.
@@ -305,14 +450,26 @@ fn open_release_page() {
 
 #[tauri::command]
 fn get_settings() -> String {
-    format!(
-        "{{\"pointer\":\"normal\",\"size\":\"medium\",\"walks\":{{\"drag\":true,\"carry\":true,\"hug\":true}},\"volume\":false,\"autostart\":false,\"blocked\":false,\"when.battery\":false,\"when.present\":false,\"captures\":true,\"captures.note\":\"old\",\"when.typing\":false,\"update.auto\":false,\"version\":\"{}\",\"apps\":[]}}",
-        env!("CARGO_PKG_VERSION")
-    )
+    current_settings().to_json(pointer::blocked())
 }
 
 #[tauri::command]
-fn set_setting() -> String {
+fn set_setting(key: String, value: String) -> String {
+    let (before, after) = {
+        let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+        let before = s.clone();
+        s.set(&key, &value);
+        (before, s.clone())
+    };
+    if after != before {
+        SETTINGS_CHANGED.store(true, SeqCst);
+        if let Some(path) = settings_path() {
+            let saved = path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(&path, after.to_file()).is_ok();
+            if !saved {
+                log("settings: could not save");
+            }
+        }
+    }
     get_settings()
 }
 
@@ -322,10 +479,47 @@ fn open_apps() -> Vec<String> {
 }
 
 #[tauri::command]
-fn settings_close() {}
+fn settings_close(window: WebviewWindow) {
+    let _ = window.close();
+}
 
 #[tauri::command]
-fn settings_drag() {}
+fn settings_drag(window: WebviewWindow) {
+    let _ = window.start_dragging();
+}
+
+fn open_settings(app: &AppHandle) {
+    // a menu bar app has to ask to come to the front
+    let _ = app.show();
+    if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.set_focus();
+        return;
+    }
+    // the rows for things the Mac build does not do are left out
+    let mut script = String::from(
+        "addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='section[aria-labelledby=h-normal],section[aria-labelledby=h-shots],label:has(#autostart),label:has(#update-auto){display:none!important}';document.head.appendChild(s)});",
+    );
+    let theme = current_settings().theme;
+    if theme != 0 {
+        script += &format!("window.__mcTheme='{}';", current_settings().theme_name());
+    }
+    let built = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("Monkey Cursor settings")
+        .inner_size(864.0, 576.0)
+        .decorations(false)
+        .resizable(false)
+        .center()
+        .initialization_script(&script)
+        .build();
+    match built {
+        Ok(window) => {
+            let _ = window.set_zoom(0.9); // as on Windows
+            let _ = window.set_focus();
+            log("settings opened");
+        }
+        Err(e) => log(&format!("settings window failed: {e}")),
+    }
+}
 
 // ---- menu bar: Pause/Resume, Quit, version ----
 const TRAY_ID: &str = "main";
@@ -344,14 +538,18 @@ fn quit_label(registered: u8) -> String {
 
 fn tray_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<Wry>> {
     let toggle = MenuItem::with_id(app, "toggle-pause", if paused { "Resume" } else { "Pause" }, true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit_label(HOTKEYS.load(SeqCst)), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let ver = MenuItem::with_id(app, "version", format!("Monkey Cursor {}", env!("CARGO_PKG_VERSION")), false, None::<&str>)?;
-    Menu::with_items(app, &[&toggle, &quit, &sep, &ver])
+    Menu::with_items(app, &[&toggle, &settings, &quit, &sep, &ver])
 }
 
 fn set_paused(app: &AppHandle, paused: bool) {
     PAUSED.store(paused, SeqCst);
+    if paused {
+        pointer::restore(); // at once, not on the next timer tick
+    }
     if let Ok(mut edges) = INPUT.lock() {
         edges.clear();
     }
@@ -418,6 +616,7 @@ extern "C" {
 
 extern "C" fn hotkey_handler(_call: *mut c_void, _event: *mut c_void, _user: *mut c_void) -> i32 {
     log("quit shortcut pressed; quitting");
+    pointer::restore();
     std::process::exit(0);
 }
 
@@ -444,6 +643,10 @@ fn install_hotkeys() {
 }
 
 pub fn run() {
+    if std::env::args().any(|a| a == "--watch") {
+        pointer::watch();
+        return;
+    }
     std::panic::set_hook(Box::new(|info| {
         let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
         log(&format!("panic at {at}"));
@@ -456,10 +659,13 @@ pub fn run() {
         fail(reason);
         return;
     }
+    if let Some(text) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) {
+        *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = Settings::from_file(&text);
+    }
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            tick, follow, perf, note, check_update, open_release_page, get_settings, set_setting, open_apps, settings_close, settings_drag
+            tick, perf, note, check_update, open_release_page, get_settings, set_setting, open_apps, settings_close, settings_drag
         ])
         .setup(move |app| {
             let _ = app.handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -499,6 +705,12 @@ pub fn run() {
             log("overlay shown beside the normal pointer");
             install_hotkeys();
             install_mouse_monitor();
+            if let Some(win) = app.get_webview_window("main") {
+                start_timer(win);
+            }
+            if std::env::args().any(|a| a == "--settings") {
+                open_settings(app.handle());
+            }
             let menu = tray_menu(app.handle(), false)?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(tray_image(false))
@@ -506,8 +718,10 @@ pub fn run() {
                 .tooltip("Monkey Cursor")
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "toggle-pause" => set_paused(app, !PAUSED.load(SeqCst)),
+                    "settings" => open_settings(app),
                     "quit" => {
                         log("quit from the menu");
+                        pointer::restore();
                         app.exit(0);
                     }
                     _ => {}
@@ -529,6 +743,7 @@ pub fn run() {
 
     app.run(|_app, event| {
         if matches!(event, RunEvent::Exit) {
+            pointer::restore();
             log("closing");
         }
     });
@@ -541,10 +756,35 @@ mod tests {
     #[test]
     fn version_and_update_comparison() {
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
-        assert_eq!(newer_release("{\"tag_name\": \"v1.2.4\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.2.9\"}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.1.0\"}"), None);
         assert_eq!(newer_release("{}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.10.0\"}"), Some("1.10.0".into()));
+    }
+
+    #[test]
+    fn settings_round_trip_and_default_to_the_normal_pointer() {
+        assert!(!Settings::from_file("").pointer_dot);
+        let mut s = Settings::DEFAULT;
+        for (k, v) in [("pointer", "dot"), ("size", "large"), ("walk.drag", "false"), ("volume", "false"), ("theme", "dark")] {
+            s.set(k, v);
+        }
+        assert_eq!(Settings::from_file(&s.to_file()), s);
+        s.set("pointer", "nonsense");
+        assert!(s.pointer_dot);
+        assert!(s.to_json(true).contains("\"pointer\":\"dot\",\"size\":\"large\""));
+    }
+
+    #[test]
+    fn following_closes_in_and_stops_on_the_target() {
+        let mut p = (0.0, 0.0);
+        let first = follow_step(p, (100.0, 0.0), 1.0 / 60.0, false);
+        assert!(first.0 > 10.0 && first.0 < 30.0);
+        assert!(follow_step(p, (100.0, 0.0), 1.0 / 60.0, true).0 > first.0);
+        for _ in 0..120 {
+            p = follow_step(p, (100.0, 0.0), 1.0 / 60.0, false);
+        }
+        assert_eq!(p, (100.0, 0.0));
     }
 
     #[test]

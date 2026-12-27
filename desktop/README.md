@@ -276,18 +276,21 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.4)
+## Mac test build (1.2.9)
 
-Mac code is in `app/src/mac.rs` (window, mouse, scroll, volume, menu, quit shortcuts) and
-`app/src/mac.js` (window follows Punch, fewer frames when still or asleep). The overlay is a
-640x560 see-through window that moves with him, at about 30 frames a second moving, 20 still and 10 asleep. The normal arrow is never hidden or
-replaced: macOS has no public way to swap the system arrow from a background app, and the
-earlier **Try red dot** attempt did not last, so it was removed along with the Mac watcher.
+Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, settings),
+`app/src/mac_pointer.rs` (red dot and its safety) and `app/src/mac.js` (page side).
 
-Build and package (needs a Mac with Rust; one universal DMG, ad-hoc signing only):
+- Punch's 640x560 see-through window is moved by a timer at the screen's refresh rate.
+- **Red dot** (off by default) hides the system cursor, using the private
+  `SetsCursorInBackground` switch, and draws the dot, or a copy of macOS's current cursor,
+  in a tiny click-through window at the mouse.
+- Pause, Quit and failures show the cursor again; after a crash or force quit macOS does;
+  a frozen app is killed by a second copy of the program (`--watch`).
+
+Build (needs a Mac with Rust; one universal DMG, ad-hoc signing only):
 
     sh desktop/mac-release.sh
 
-Writes `desktop/dist/Monkey-Cursor-1.2.4-universal.dmg`. The `mac-test` branch builds it and
-opens it on GitHub's Mac runners (`.github/workflows/mac-test.yml`, `tests/mac_app_test.sh`).
-Tester steps: `desktop/MAC-TESTER-GUIDE.md`. Speed on a real Mac is not verified.
+The `mac-test` branch builds and tests it on GitHub's Apple-chip runner
+(`.github/workflows/mac-test.yml`, `tests/mac_app_test.sh`). Intel is compiled there, not run.

@@ -1,6 +1,6 @@
 [package]
 name = "monkey-cursor"
-version = "1.2.4"
+version = "1.2.9"
 edition = "2021"
 
 [[bin]]
@@ -42,6 +42,9 @@ windows = { version = "0.62", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", features = ["NSColor", "NSWindow", "NSEvent", "NSResponder"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString", "NSProcessInfo", "NSRunLoop", "NSTimer", "NSDate", "NSObjCRuntime"] }
+objc2-app-kit = { version = "0.3", features = ["NSColor", "NSCursor", "NSImage", "NSImageView", "NSImageCell", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSControl", "NSView", "NSWindow", "NSEvent", "NSResponder"] }
 block2 = "0.6"
+core-foundation = "0.10"
 libc = "0.2"

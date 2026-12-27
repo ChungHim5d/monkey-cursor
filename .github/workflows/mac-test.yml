@@ -1,7 +1,7 @@
 name: mac-test
 
-# Builds the universal Mac test app and DMG, then opens it on Apple silicon and Intel
-# runners. No release, no tags, no Apple signing. Only the mac-test branch.
+# One job on GitHub's free Apple-chip runner: builds the universal test app and DMG (Intel
+# included) and tests it there. No release, no tags, no Apple signing. Only mac-test.
 on:
   push:
     branches: [mac-test]
@@ -9,54 +9,33 @@ on:
 
 permissions:
   contents: read
-  actions: read   # to fetch the 1.2.1 build for the CPU comparison
 
 jobs:
   mac:
-    runs-on: macos-15-intel
+    runs-on: macos-15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
       - name: Unit tests (Mac)
         working-directory: desktop
         run: cargo test --locked -p monkey-cursor
       - name: Build universal app and DMG
         working-directory: desktop
         run: sh mac-release.sh
-      - name: Checksums
-        run: shasum -a 256 desktop/dist/*.dmg | tee desktop/dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.4
-          path: |
-            desktop/dist/Monkey-Cursor-1.2.4-universal.dmg
-            desktop/dist/SHA256SUMS.txt
-
-  open-app:
-    needs: mac
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, macos-15-intel]   # Apple silicon, Intel
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: mac-test-1.2.4
-          path: dl
-      - name: Fetch 1.2.1 for comparison
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download 52126779539 -n mac-test-1.2.1 -D old
-      - name: Open the app from the DMG
-        run: sh tests/mac_app_test.sh dl/Monkey-Cursor-1.2.4-universal.dmg out "$(ls old/*.dmg 2>/dev/null)"
+          name: mac-test-1.2.9
+          path: desktop/dist/Monkey-Cursor-1.2.9-universal.dmg
+      - name: Test the app from the DMG
+        run: sh tests/mac_app_test.sh desktop/dist/Monkey-Cursor-1.2.9-universal.dmg out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: open-app-${{ matrix.runner }}
+          name: mac-test-evidence
           path: out

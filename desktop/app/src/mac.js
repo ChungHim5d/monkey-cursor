@@ -1,5 +1,6 @@
-// Injected on macOS only, before bridge.js. The window is only as big as Punch's canvas and
-// follows him, and frames slow down when he is still or asleep. Art and moves are untouched.
+// Injected on macOS only, before bridge.js. The window is only as big as Punch's canvas and is
+// moved natively (mac.rs), so his canvas stays at the window's corner. Frames slow down when he
+// is still or asleep. Art and moves are untouched.
 (() => {
   const raf = window.requestAnimationFrame.bind(window), caf = window.cancelAnimationFrame.bind(window);
   let gap = 0, next = 1;               // gap: ms to wait before the next frame
@@ -31,20 +32,17 @@
       for (; left > 1e-6; left -= .04) step(Math.min(.04, left));
     };
     const paint = draw;
-    let wx, wy, frames = 0, since = performance.now();
+    let frames = 0, since = performance.now();
     draw = () => {
       paint();
-      const x = Math.round(pet.x - ROOT[0] - SPOT[0]), y = Math.round(pet.y - ROOT[1] - SPOT[1]);
-      if (x !== wx || y !== wy) {
-        wx = x; wy = y;
-        // cancels the canvas's own offset and keeps the click burst in place. Never move the body:
-        // index.html clips it, which cut Punch off
-        for (const c of document.querySelectorAll('canvas')) c.style.translate = `${-x}px ${-y}px`;
-        window.__TAURI__.core.invoke('follow', {x, y}).catch(() => {});
+      // he is drawn where the window is; only the click burst needs the page offset
+      for (const c of document.querySelectorAll('canvas')) {
+        const at = c === cv ? pet : goal;
+        c.style.translate = `${ROOT[0] + SPOT[0] - at.x}px ${ROOT[1] + SPOT[1] - at.y}px`;
       }
       const busy = Math.hypot(pet.vx, pet.vy) > 5 || pet.walk > .02 || pet.tap < .6 || pet.scroll < HANG || pet.high || pet.set
         || pet.voice < VOICE || pet.dizzy < DAZED || pet.wake < WOKEN || grab || desktopButtons || pet.load;
-      gap = busy ? 24 : pet.rest > .99 ? 90 : 40;   // about 30, 20 and 10 frames a second: moving the window costs most
+      gap = busy ? 0 : pet.rest > .99 ? 90 : 40;   // every frame while moving, about 20 still and 10 asleep
       frames++;
       const span = performance.now() - since;
       if (span >= 10000) {
