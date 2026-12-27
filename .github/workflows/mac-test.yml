@@ -11,7 +11,19 @@ permissions:
   contents: read
 
 jobs:
+  lab:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh tests/mac_cursor_lab.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab
+          path: lab
   mac:
+    if: ${{ !contains(github.event.head_commit.message, 'cursor lab') }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
