@@ -21,6 +21,7 @@ const PROT_READ: i32 = 1;
 const PROT_WRITE: i32 = 2;
 const MAP_SHARED: i32 = 1;
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+const RTLD_LAZY: i32 = 1;
 
 extern "C" {
     fn shm_open(name: *const c_char, oflag: i32, mode: u32) -> i32;
@@ -29,6 +30,7 @@ extern "C" {
     fn close(fd: i32) -> i32;
     fn kill(pid: i32, sig: i32) -> i32;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn dlopen(path: *const c_char, mode: i32) -> *mut c_void;
 }
 
 static START: OnceLock<Instant> = OnceLock::new();
@@ -51,8 +53,19 @@ type SetPropFn = unsafe extern "C" fn(u32, u32, *const c_void, *const c_void) ->
 
 fn allow_background_cursor() -> bool {
     unsafe {
-        let a = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
-        let b = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        let mut a = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
+        let mut b = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        if a.is_null() || b.is_null() {
+            let h = dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), RTLD_LAZY);
+            if !h.is_null() {
+                if a.is_null() {
+                    a = dlsym(h, c"_CGSDefaultConnection".as_ptr());
+                }
+                if b.is_null() {
+                    b = dlsym(h, c"CGSSetConnectionProperty".as_ptr());
+                }
+            }
+        }
         if a.is_null() || b.is_null() {
             return false;
         }
@@ -86,7 +99,11 @@ fn restore() -> bool {
     }
     for _ in 0..15 {
         std::thread::sleep(Duration::from_millis(20));
-        if unsafe { system_cursor_ptr() == arrow } {
+        let same = unsafe {
+            let cur = system_cursor_ptr();
+            cur == arrow || (!cur.is_null() && objc2::msg_send![cur, isEqual: arrow])
+        };
+        if same {
             return true;
         }
     }

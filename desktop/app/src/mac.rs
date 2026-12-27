@@ -56,6 +56,7 @@ extern "C" {
     fn flock(fd: c_int, op: c_int) -> c_int;
     fn close(fd: c_int) -> c_int;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
 }
 
 const O_RDWR: c_int = 2;
@@ -66,6 +67,7 @@ const MAP_SHARED: c_int = 1;
 const LOCK_EX: c_int = 2;
 const LOCK_NB: c_int = 4;
 const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
+const RTLD_LAZY: c_int = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -170,11 +172,24 @@ type DefaultConnFn = unsafe extern "C" fn() -> u32;
 type SetPropFn = unsafe extern "C" fn(u32, u32, *const c_void, *const c_void) -> i32;
 
 /// Asks CoreGraphics for permission to change the cursor while Punch is not the front app.
-/// Returns false if the symbols are unavailable; callers then keep the normal arrow.
+/// Returns false if the private symbols are unavailable; callers then keep the normal arrow.
+/// The symbols are looked up at run time (also trying SkyLight, where newer macOS keeps them),
+/// so a Mac without them still starts and simply never replaces the pointer.
 fn allow_background_cursor() -> bool {
     unsafe {
-        let a = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
-        let b = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        let mut a = dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr());
+        let mut b = dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr());
+        if a.is_null() || b.is_null() {
+            let h = dlopen(c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight".as_ptr(), RTLD_LAZY);
+            if !h.is_null() {
+                if a.is_null() {
+                    a = dlsym(h, c"_CGSDefaultConnection".as_ptr());
+                }
+                if b.is_null() {
+                    b = dlsym(h, c"CGSSetConnectionProperty".as_ptr());
+                }
+            }
+        }
         if a.is_null() || b.is_null() {
             return false;
         }
@@ -201,9 +216,14 @@ unsafe fn set_cursor_ptr(p: *mut NSCursor) {
     let _: () = objc2::msg_send![p, set];
 }
 
+/// Same cursor: identical pointer or AppKit reports them equal.
+unsafe fn same_cursor(a: *mut NSCursor, b: *mut NSCursor) -> bool {
+    a == b || (!a.is_null() && !b.is_null() && objc2::msg_send![a, isEqual: b])
+}
+
 /// True while macOS reports the cursor at `addr` as the one currently shown.
 fn showing(addr: usize) -> bool {
-    addr != 0 && unsafe { system_cursor_ptr() as usize == addr }
+    addr != 0 && unsafe { same_cursor(system_cursor_ptr(), addr as *mut NSCursor) }
 }
 
 /// Builds the 32x32 red-dot system cursor (white ring, #c95a12 centre, centre hotspot) as an
@@ -734,7 +754,8 @@ fn self_test() -> ! {
     {
         use std::io::Write;
         let mut out = std::io::stdout();
-        let _ = writeln!(out, "ARROW_NULL={} SET_RED_DOT={set} RESTORED={restored} ARROW_SHOWING={now_is_arrow}", arrow.is_null());
+        let cur_now = unsafe { system_cursor_ptr() };
+        let _ = writeln!(out, "ARROW_NULL={} SET_RED_DOT={set} RESTORED={restored} ARROW_SHOWING={now_is_arrow} CURRENT_NULL={}", arrow.is_null(), cur_now.is_null());
         let _ = out.flush();
     }
     std::process::exit(if set && restored && now_is_arrow { 0 } else { 1 });
