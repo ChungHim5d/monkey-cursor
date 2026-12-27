@@ -8,7 +8,7 @@
   // Punch stops completely. Resume releases the held frame and starts fresh.
   const nativeRAF = window.requestAnimationFrame.bind(window);
   const nativeCAF = window.cancelAnimationFrame.bind(window);
-  let paused = false, looping = false, loopId = 0, held = [];
+  let paused = false, looping = false, loopId = 0, held = [], loading = false;
   const pendingFrames = new Map();
   window.requestAnimationFrame = cb => {
     if (paused) { held.push(cb); return 0; }
@@ -119,6 +119,15 @@
       invoke('note', {msg: `volume start say=${say}`}).catch(() => {});
     }
   };
+  // Windows busy pointer from the loading watcher in windows.rs. Uses index.html's own
+  // loading state (pet.load) and approved ring/jog/toy animation unchanged. One call starts
+  // and one ends a continuous loading reaction; repeated calls while active are ignored.
+  window.__mcLoading = on => {
+    if (paused || !invoke || on === loading) return;
+    loading = on;
+    pet.load = on ? 1e9 : 0;
+    invoke('note', {msg: `loading ${on ? 'start' : 'end'}`}).catch(() => {});
+  };
   window.__mcSetPaused = on => {
     if (on === paused) return;
     if (on) {
@@ -131,6 +140,7 @@
       pet.tap = 9;     // drop any half-drawn click animation; Resume starts fresh
       pet.voice = 9;   // and cancel any half-drawn volume reaction
       pet.scroll = 9; pet.high = 0; pet.vine = 0; pet.set = 0; pet.slide = 0;   // and any scroll
+      loading = false; pet.load = 0;   // and any loading reaction (nothing while paused)
     } else {
       lastX = lastY = undefined;   // first tick sends a fresh pointer position
       holdFrames(false);

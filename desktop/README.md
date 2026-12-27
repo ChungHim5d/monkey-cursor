@@ -223,8 +223,48 @@ Automated scrolling evidence (uses synthetic wheel input, takes on-screen screen
 
 Writes `reports/scroll-evidence.log`.
 
+## Loading reaction (part 2, loading only)
+
+Punch checks the cursor Windows reports about every 50 ms. It recognises the standard
+busy cursor (IDC_WAIT) and working-in-background cursor (IDC_APPSTARTING), including when
+Windows draws the red dot for them. The check is read-only.
+
+- Starts after about 0.3 s of observed busy-pointer samples, so a quick flash does not
+  flicker the ring on and off.
+- Then runs one continuous loading reaction (the approved ring with the orange arc, Punch
+  jogging inside it with the toy on his back) until the busy pointer ends and for at least
+  1 s. Brief arrow blips fall within a 150 ms grace period. The reaction keeps going past
+  8 s while busy remains.
+- He still follows the pointer; clicks still land immediately and exactly; scrolling still
+  works and returns to the wheel afterwards.
+- While paused nothing reacts or queues up; a reaction in progress is cancelled, and
+  Resume starts fresh after the busy pointer has stayed about 0.3 s again.
+
+Apps can use a custom cursor or give busy feedback without changing the cursor.
+Coverage for those cases is unverified.
+
+### Part 2 owner checks by hand
+
+1. Run `monkey-cursor-test.exe`. Open an app that shows Windows' standard spinner or
+   working-in-background pointer. After about 0.3 s of that feedback, the loading ring
+   should appear with Punch jogging inside it and the toy on his back. Repeat with
+   `--replace` to try the red dot.
+2. Let it run for several seconds: the ring and jog stay continuous and do not restart.
+   Move the mouse: Punch follows the pointer. Click a button in another app and scroll a
+   page: both work immediately; he returns to the wheel afterwards.
+3. When the busy pointer ends, the loading reaction finishes shortly after (never less
+   than 1 s in total). A quick busy flash under 0.3 s should do nothing.
+4. Pause from the tray while busy: the ring stops and the normal pointer returns; Resume
+   while still busy starts loading again after about 0.3 s. Quit restores the pointer.
+Automated loading evidence uses both standard cursor shapes, Windows launch feedback
+and checks of the rendered ring on screen.
+
+    python tests/loading_test.py all
+
+Writes `reports/loading-evidence.log`.
+
 ## What this build does not do yet
 
-No real loading or file-drag inputs (the rest of part 2), no real Settings window
+No real file-drag inputs (the rest of part 2), no real Settings window
 (part 3), no welcome screen (part 4), no installer or start-with-computer (part 5), no
 update check (part 6) and no Mac support. The mouse wheel is not forwarded to the page.

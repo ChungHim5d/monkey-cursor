@@ -46,13 +46,12 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
-    MessageBoxW, RegisterClassW, ShowWindow, ICONINFO, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNOACTIVATE,
-    SetSystemCursor, SetWindowPos, SystemParametersInfoW, TranslateMessage, HICON, HWND_TOPMOST, OCR_APPSTARTING, OCR_CROSS, OCR_HAND,
-    OCR_HELP, OCR_IBEAM, OCR_NO, OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW, OCR_SIZENWSE, OCR_SIZENS, OCR_SIZEWE, OCR_UP, OCR_WAIT,
-    RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP,
-    RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, SM_SWAPBUTTON, SPI_SETCURSORS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    WM_HOTKEY, WM_INPUT, WNDCLASSW, MSG,
+    CreateIconIndirect, CreateWindowExW, DefWindowProcW, DestroyIcon, DispatchMessageW, GetCursorInfo, GetCursorPos, GetMessageW,
+    GetSystemMetrics, LoadCursorW, MessageBoxW, OCR_APPSTARTING, OCR_WAIT, RegisterClassW, ShowWindow, CURSORINFO, CURSOR_SHOWING, HCURSOR, ICONINFO, IDC_APPSTARTING, IDC_WAIT, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNOACTIVATE, SetSystemCursor, SetWindowPos, SystemParametersInfoW,
+    TranslateMessage, HICON, HWND_TOPMOST, OCR_CROSS, OCR_HAND, OCR_HELP, OCR_IBEAM, OCR_NO, OCR_NORMAL, OCR_SIZEALL, OCR_SIZENESW,
+    OCR_SIZENWSE, OCR_SIZENS, OCR_SIZEWE, OCR_UP, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP, RI_MOUSE_MIDDLE_BUTTON_DOWN,
+    RI_MOUSE_MIDDLE_BUTTON_UP, RI_MOUSE_RIGHT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, SM_SWAPBUTTON, SPI_SETCURSORS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_HOTKEY, WM_INPUT, WNDCLASSW, MSG,
 };
 
 const HOTKEY_MODS: u32 = 0x0001 | 0x0002 | 0x0004 | 0x4000; // Ctrl + Alt + Shift + no-repeat
@@ -583,6 +582,82 @@ fn volume_thread(app: AppHandle) {
     }
 }
 
+// ---- loading: Windows busy pointer (wait / appstarting) ----
+// Polls GetCursorInfo passively (50 ms) and compares the shown cursor handle with the two
+// stock busy cursors. Starts only after the busy pointer has stayed for ~0.3 s (no flicker),
+// then runs one continuous loading reaction until busy ends, and at least 1 s. Never touches
+// input, clicks, scrolling or the pointer. Nothing happens while paused.
+const BUSY_START_MS: u64 = 300;
+const LOADING_MIN_MS: u64 = 1000;
+const BUSY_POLL_MS: u64 = 50;
+const BUSY_GRACE_MS: u64 = 150;
+
+fn busy_cursor(stock: &[HCURSOR]) -> bool {
+    unsafe {
+        let mut ci: CURSORINFO = std::mem::zeroed();
+        ci.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
+        GetCursorInfo(&mut ci) != 0 && (ci.flags & CURSOR_SHOWING) != 0
+            && !ci.hCursor.is_null() && stock.contains(&ci.hCursor)
+    }
+}
+
+fn set_loading(app: &AppHandle, on: bool, why: &str) {
+    log(&format!("loading: {} ({why})", if on { "start" } else { "end" }));
+    if let Some(win) = app.get_webview_window("main") {
+        let js = format!("window.__mcLoading && window.__mcLoading({on})");
+        if let Err(e) = win.eval(js) {
+            log(&format!("loading script failed: {e}"));
+        }
+    }
+}
+
+fn loading_thread(app: AppHandle) {
+    unsafe {
+        let stock = [IDC_WAIT, IDC_APPSTARTING].map(|id| LoadCursorW(ptr::null_mut(), id));
+        if stock.iter().all(|cursor| cursor.is_null()) {
+            log("loading: stock busy cursors unavailable; loading reactions off");
+            return;
+        }
+        log("loading: watching Windows busy pointers (IDC_WAIT, IDC_APPSTARTING)");
+        let mut busy_samples = 0;
+        let mut last_busy: Option<Instant> = None;
+        let mut loading_since: Option<Instant> = None;
+        loop {
+            std::thread::sleep(Duration::from_millis(BUSY_POLL_MS));
+            if PAUSED.load(SeqCst) {
+                if loading_since.take().is_some() {
+                    log("loading: cancelled by pause");
+                }
+                busy_samples = 0;
+                last_busy = None;
+                continue;
+            }
+            let busy = busy_cursor(&stock);
+            let quiet = last_busy.is_none_or(|last| last.elapsed() >= Duration::from_millis(BUSY_GRACE_MS));
+            if quiet {
+                busy_samples = 0;
+            }
+            if busy {
+                last_busy = Some(Instant::now());
+            }
+            if let Some(since) = loading_since {
+                let elapsed = since.elapsed();
+                if !busy && quiet && elapsed >= Duration::from_millis(LOADING_MIN_MS) {
+                    loading_since = None;
+                    set_loading(&app, false, &format!("busy ended after {:.2}s", elapsed.as_secs_f64()));
+                }
+            } else if busy {
+                // Count only busy samples. A brief arrow blip cannot start the ring by itself.
+                busy_samples += 1;
+                if (busy_samples - 1) * BUSY_POLL_MS >= BUSY_START_MS {
+                    loading_since = Some(Instant::now());
+                    set_loading(&app, true, "busy pointer observed for ~0.3 s");
+                }
+            }
+        }
+    }
+}
+
 // ---- tray icon and menu: Pause/Resume, Settings… (placeholder), Quit ----
 const TRAY_ID: &str = "main";
 const TRAY_PX: u32 = 32;
@@ -821,6 +896,8 @@ pub fn run() {
             std::thread::spawn(session_thread);
             let volume_app = app.handle().clone();
             std::thread::spawn(move || volume_thread(volume_app));
+            let loading_app = app.handle().clone();
+            std::thread::spawn(move || loading_thread(loading_app));
 
             let handle = app.handle().clone();
             std::thread::spawn(move || poll_loop(handle, replace));
