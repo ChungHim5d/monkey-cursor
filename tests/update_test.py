@@ -1,4 +1,5 @@
-"""Version 1.2.0 settings footer: real version, Check for updates states, Download, auto-check switch.
+"""Version 1.2.2 settings sheet: real version beside Check for updates, update states, Download,
+auto-check switch, and the Light/Dark theme (which follows Windows until one is picked).
 
 Usage: python tests/update_test.py
 Drives desktop/app/src/settings.html in Chromium with a stand-in for the app's invoke
@@ -17,27 +18,48 @@ window.__calls = [];
 window.__pendingCheck = null;
 window.__settings = {pointer:'dot', size:'medium', walks:{drag:true,carry:true,hug:true}, volume:true,
   autostart:false, blocked:false, 'when.battery':true, 'when.present':true, captures:true, 'captures.note':'',
-  'when.typing':false, 'update.auto':true, version:'1.2.0', apps:[]};
+  'when.typing':false, 'update.auto':true, theme:'system', version:'1.2.0', apps:[]};
 window.__TAURI__ = {core:{invoke:(name, args) => {
   window.__calls.push([name, args || null]);
   if (name === 'get_settings') return Promise.resolve(JSON.stringify(window.__settings));
+  if (name === 'open_apps') return Promise.resolve([]);
   if (name === 'check_update') return new Promise(res => { window.__pendingCheck = res; });
-  if (name === 'set_setting') return Promise.resolve(JSON.stringify(window.__settings));
+  if (name === 'set_setting') {
+    const {key, value} = args;
+    if (key.startsWith('walk.')) window.__settings.walks[key.slice(5)] = value === 'true';
+    else if (key.startsWith('when.') || ['volume', 'captures', 'autostart', 'update.auto'].includes(key)) window.__settings[key] = value === 'true';
+    else window.__settings[key] = value;
+    return Promise.resolve(JSON.stringify(window.__settings));
+  }
   return Promise.resolve('');
 }}};
 """
 
 
+def open_page(b, color_scheme="light", settings=None):
+    pg = b.new_page(viewport={"width": 920, "height": 940}, color_scheme=color_scheme)
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.add_init_script(STUB)
+    if settings:
+        pg.add_init_script("Object.assign(window.__settings || {}, %s);" % json.dumps(settings))
+    pg.goto(PAGE)
+    pg.wait_for_timeout(250)
+    return pg
+
+
 def main():
     with sync_playwright() as p:
         b = p.chromium.launch()
-        pg = b.new_page(viewport={"width": 920, "height": 940})
-        pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.add_init_script(STUB)
-        pg.goto(PAGE)
-        pg.wait_for_timeout(200)
+        pg = open_page(b)
         out = {}
         out["version"] = pg.locator("#version").text_content()
+        # everything in the settings sheet is reached with the gear: real version sits beside Check for updates
+        out["dialog_closed_first"] = not pg.locator("#settings").evaluate("e => e.open")
+        pg.locator("#open-settings").click()
+        pg.wait_for_timeout(150)
+        out["dialog_opened"] = pg.locator("#settings").evaluate("e => e.open")
+        cb, vb = pg.locator("#check-updates").bounding_box(), pg.locator("#version").bounding_box()
+        out["version_beside_check"] = bool(vb) and abs((vb["y"] + vb["height"] / 2) - (cb["y"] + cb["height"] / 2)) < 12 and 0 <= vb["x"] - (cb["x"] + cb["width"]) < 60
         out["auto_on"] = pg.locator("#update-auto").is_checked()
         out["download_hidden_initial"] = not pg.locator("#download").is_visible()
         # checking → newest
@@ -78,16 +100,46 @@ def main():
         pg.evaluate("(() => { delete window.__settings['update.auto']; })()")
         pg.wait_for_timeout(1100)
         out["auto_missing_on"] = pg.locator("#update-auto").is_checked()
+        pg.close()
+
+        # theme: follows Windows until Light or Dark is picked; picking applies at once and saves
+        pg = open_page(b, color_scheme="dark", settings={"theme": "system"})
+        out["follows_dark"] = pg.evaluate("document.documentElement.dataset.theme") == "dark" and pg.locator("#theme-dark").is_checked()
+        pg.locator("#open-settings").click()
+        out["dialog_still_dark"] = pg.evaluate("document.documentElement.dataset.theme") == "dark"
+        pg.locator("label:has(#theme-light)").click()
+        pg.wait_for_timeout(150)
+        calls = pg.evaluate("window.__calls")
+        out["pick_light"] = (pg.evaluate("document.documentElement.dataset.theme") == "light"
+                             and ["set_setting", {"key": "theme", "value": "light"}] in calls)
+        pg.locator("label:has(#theme-dark)").click()
+        pg.wait_for_timeout(150)
+        out["pick_dark"] = (pg.evaluate("document.documentElement.dataset.theme") == "dark"
+                            and ["set_setting", {"key": "theme", "value": "dark"}] in pg.evaluate("window.__calls"))
+        pg.locator("#back").click()
+        out["closes_with_back"] = not pg.locator("#settings").evaluate("e => e.open")
+        out["theme_stays_after_close"] = pg.evaluate("document.documentElement.dataset.theme") == "dark"
+        pg.close()
+        pg = open_page(b, color_scheme="dark", settings={"theme": "light"})
+        out["saved_light_beats_os_dark"] = pg.evaluate("document.documentElement.dataset.theme") == "light" and pg.locator("#theme-light").is_checked()
+        pg.close()
+        pg = open_page(b, color_scheme="light", settings={"theme": "system"})
+        out["follows_light"] = pg.evaluate("document.documentElement.dataset.theme") == "light" and pg.locator("#theme-light").is_checked()
+        pg.close()
         b.close()
-    good = (out["version"] == "Version 1.2.0" and out["auto_on"] and out["download_hidden_initial"]
+    good = (out["version"] == "Version 1.2.0" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
+            and out["auto_on"] and out["download_hidden_initial"]
             and out["checking"] == "Checking…" and out["disabled_while_checking"]
             and out["newest"] == "You have the newest version." and out["download_hidden_newest"] and out["enabled_after"]
             and out["newer"] == "Version 1.3.0 is available." and out["download_shown"] and out["download_called"]
             and out["error"] == "Could not check. Try again later." and out["saved_off"]
-            and out["auto_off_shown"] and out["auto_missing_on"] and not errors)
+            and out["auto_off_shown"] and out["auto_missing_on"]
+            and out["follows_dark"] and out["dialog_still_dark"] and out["pick_light"] and out["pick_dark"]
+            and out["closes_with_back"] and out["theme_stays_after_close"] and out["saved_light_beats_os_dark"] and out["follows_light"]
+            and not errors)
     print(json.dumps(out, indent=2))
     print("errors:", errors)
-    print("PASS" if good else "FAIL", "settings update footer")
+    print("PASS" if good else "FAIL", "settings sheet: update footer and theme")
     return 0 if good else 1
 
 

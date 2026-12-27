@@ -39,9 +39,6 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, SHQueryU
 use windows_sys::Win32::UI::Input::{RIDEV_REMOVE, RID_HEADER, RIM_TYPEKEYBOARD};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
-use windows_sys::Win32::UI::Controls::{
-    TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
-};
 use windows_sys::Win32::UI::HiDpi::GetDpiForMonitor;
 use windows_sys::Win32::UI::Input::{
     GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT,
@@ -121,10 +118,11 @@ struct Settings {
     in_captures: bool, // show Punch in screenshots and recordings
     when_typing: bool,
     update_auto: bool, // check for a newer release when Monkey Cursor starts
+    theme: u8, // 0 follows Windows, 1 light, 2 dark
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, update_auto: true, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, update_auto: true, theme: 0, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -157,6 +155,7 @@ fn parse_settings(text: &str) -> Settings {
             "show.captures" => if let Some(b) = flag { s.in_captures = b; },
             "when.typing" => if let Some(b) = flag { s.when_typing = b; },
             "update.auto" => if let Some(b) = flag { s.update_auto = b; },
+            "theme" => match v { "light" => s.theme = 1, "dark" => s.theme = 2, _ => {} },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -199,6 +198,9 @@ fn save_settings(s: &Settings) -> bool {
     text.push_str(&format!("show.captures={}\n", s.in_captures as u8));
     text.push_str(&format!("when.typing={}\n", s.when_typing as u8));
     text.push_str(&format!("update.auto={}\n", s.update_auto as u8));
+    if s.theme == 1 || s.theme == 2 {
+        text.push_str(&format!("theme={}\n", if s.theme == 1 { "light" } else { "dark" }));
+    }
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -215,7 +217,7 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"update.auto\":{},\"version\":\"{}\",\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
@@ -227,6 +229,7 @@ fn settings_json(s: &Settings) -> String {
         if !can_exclude() { "old" } else if CAPTURE_FAILED.load(SeqCst) { "failed" } else { "" },
         s.when_typing,
         s.update_auto,
+        match s.theme { 1 => "light", 2 => "dark", _ => "system" },
         env!("CARGO_PKG_VERSION"),
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
@@ -357,7 +360,7 @@ fn open_release_page() {
     let _ = std::process::Command::new("explorer.exe").arg(RELEASES_PAGE).spawn();
 }
 
-fn update_thread() {
+fn update_thread(app: AppHandle) {
     let new = match fetch_latest() {
         Ok(Some(new)) => new,
         Ok(None) => {
@@ -370,28 +373,11 @@ fn update_thread() {
         }
     };
     log(&format!("update: {new} available"));
-    let (title, head) = (wide("Monkey Cursor update"), wide(&format!("Monkey Cursor {new} is available")));
-    let (download, later) = (wide("Download"), wide("Later"));
-    let buttons = [
-        TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: download.as_ptr() },
-        TASKDIALOG_BUTTON { nButtonID: 101, pszButtonText: later.as_ptr() },
-    ];
-    unsafe {
-        let mut c: TASKDIALOGCONFIG = std::mem::zeroed();
-        c.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-        c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION; // Esc or ✕ counts as Later
-        c.pszWindowTitle = title.as_ptr();
-        c.pszMainInstruction = head.as_ptr();
-        c.cButtons = 2;
-        c.pButtons = buttons.as_ptr();
-        c.nDefaultButton = 101;
-        let mut pressed = 0;
-        let hr = TaskDialogIndirect(&c, &mut pressed, ptr::null_mut(), ptr::null_mut());
-        log(&format!("update: dialog hr={hr} button={pressed}"));
-        if hr == 0 && pressed == 100 {
-            open_release_page();
-        }
-    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let script = format!("window.__mcUpdate='{new}';");
+        open_window(&handle, "update", "update.html", "Monkey Cursor update", 460.0, 200.0, Some(&script));
+    });
 }
 
 // ---- pointer replacement (system cursors replaced in memory, never persisted) ----
@@ -1367,7 +1353,22 @@ fn apply_captures(show: bool) -> bool {
 
 // ---- settings and welcome windows (one of each; closing them never quits Punch) ----
 fn open_settings(app: &AppHandle) {
-    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 940.0);
+    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 940.0, None);
+}
+
+/// The theme every window starts with: MC_THEME for screenshots, else the saved Light/Dark;
+/// None follows Windows.
+fn saved_theme() -> Option<&'static str> {
+    if let Ok(theme) = std::env::var("MC_THEME") {
+        if theme == "light" || theme == "dark" {
+            return Some(if theme == "light" { "light" } else { "dark" });
+        }
+    }
+    match current_settings().theme {
+        1 => Some("light"),
+        2 => Some("dark"),
+        _ => None,
+    }
 }
 
 /// First launch only: marked as shown straight away, so it never opens twice.
@@ -1380,10 +1381,10 @@ fn show_welcome_once(app: &AppHandle) {
     s.welcomed = true;
     save_settings(&s);
     drop(s);
-    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 662.0);
+    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 662.0, None);
 }
 
-fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64, height: f64) {
+fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64, height: f64, init: Option<&str>) {
     if let Some(w) = app.get_webview_window(label) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -1410,11 +1411,12 @@ fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64
             area.position.y as f64 / s + (area.size.height as f64 / s - h) / 2.0,
         );
     }
-    // MC_THEME=light|dark forces the look for screenshots; normally it follows Windows.
-    if let Ok(theme) = std::env::var("MC_THEME") {
-        if theme == "dark" || theme == "light" {
-            builder = builder.initialization_script(&format!("window.__mcTheme='{theme}';"));
-        }
+    // MC_THEME=light|dark forces the look for screenshots; normally it is the saved theme, or Windows.
+    if let Some(theme) = saved_theme() {
+        builder = builder.initialization_script(&format!("window.__mcTheme='{theme}';"));
+    }
+    if let Some(script) = init {
+        builder = builder.initialization_script(script);
     }
     match builder.build() {
         Ok(w) => {
@@ -1458,6 +1460,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "show.captures" => if can_exclude() { s.in_captures = apply_captures(flag); },
             "when.typing" => s.when_typing = flag,
             "update.auto" => s.update_auto = flag,
+            "theme" => if value == "light" || value == "dark" { s.theme = if value == "light" { 1 } else { 2 }; },
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
@@ -1475,6 +1478,13 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
         SETTINGS_VER.fetch_add(1, SeqCst);
         if let Some(dot) = pointer {
             set_pointer_mode(dot);
+        }
+        if key == "theme" {
+            for label in ["welcome", "update"] {
+                if let Some(w) = app.get_webview_window(label) {
+                    let _ = w.eval(format!("window.__mcSetTheme && window.__mcSetTheme('{value}')"));
+                }
+            }
         }
         log(&format!("settings: {key}={value} applied; now {}", settings_json(&snapshot)));
         push_settings_to_overlay(&app);
@@ -1627,7 +1637,8 @@ pub fn run() {
             }
             std::thread::spawn(session_thread);
             if current_settings().update_auto {
-                std::thread::spawn(update_thread);
+                let update_app = app.handle().clone();
+                std::thread::spawn(move || update_thread(update_app));
             } else {
                 log("update: automatic check at start is off");
             }
@@ -1816,7 +1827,7 @@ mod tests {
     #[test]
     fn version_and_update_status_fields() {
         let j = settings_json(&Settings::DEFAULT);
-        assert!(j.contains("\"version\":\"1.2.0\""), "{j}");
+        assert!(j.contains("\"version\":\"1.2.2\""), "{j}");
         assert!(j.contains("\"update.auto\":true"), "{j}");
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);
