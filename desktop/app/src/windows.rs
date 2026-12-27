@@ -33,6 +33,8 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::Foundation::RECT;
+use windows_sys::Win32::Graphics::Gdi::MonitorFromWindow;
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::Controls::{
@@ -46,7 +48,7 @@ use windows_sys::Win32::UI::Input::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, RegisterHotKey, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowThreadProcessId,
-    IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+    IsWindowVisible, GetWindowRect, GWL_EXSTYLE, GWL_STYLE, GW_OWNER, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
 use windows::core::{implement, PCWSTR};
 use windows::Win32::Foundation::PROPERTYKEY;
@@ -108,10 +110,11 @@ struct Settings {
     volume: bool,
     welcomed: bool, // the welcome window has been shown once
     when_battery: bool,
+    when_video: bool,
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -139,6 +142,7 @@ fn parse_settings(text: &str) -> Settings {
             "volume" => if let Some(b) = flag { s.volume = b; },
             "welcomed" => if let Some(b) = flag { s.welcomed = b; },
             "when.battery" => if let Some(b) = flag { s.when_battery = b; },
+            "when.video" => if let Some(b) = flag { s.when_video = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -176,6 +180,7 @@ fn save_settings(s: &Settings) -> bool {
         if s.volume { 1 } else { 0 },
     );
     text.push_str(&format!("when.battery={}\n", s.when_battery as u8));
+    text.push_str(&format!("when.video={}\n", s.when_video as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -192,13 +197,14 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.video\":{},\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
         // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
         s.when_battery,
+        s.when_video,
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
@@ -922,6 +928,25 @@ fn loading_thread(app: AppHandle) {
 const RULES_POLL_MS: u64 = 200;
 const RESUME_AFTER: Duration = Duration::from_secs(1);
 
+// Full-screen video is judged from the app and its window: there is no Windows "video" signal.
+const VIDEO_APPS: [&str; 14] = [
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+    "vlc.exe", "mpc-hc64.exe", "mpc-be64.exe", "potplayermini64.exe", "mpv.exe",
+    "microsoft.media.player.exe", "video.ui.exe", "wmplayer.exe",
+];
+
+/// Covers its whole monitor with no title bar (a maximised window keeps one).
+unsafe fn fills_screen(hwnd: HWND) -> bool {
+    let mut r: RECT = std::mem::zeroed();
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    GetWindowRect(hwnd, &mut r) != 0
+        && GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) != 0
+        && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CAPTION != WS_CAPTION
+        && r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top
+        && r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom
+}
+
 fn add_app(apps: &mut Vec<String>, name: &str) {
     let name = name.trim().to_lowercase();
     let ok = name.ends_with(".exe") && name.len() <= 100 && apps.len() < 50
@@ -1001,10 +1026,9 @@ fn button_held() -> bool {
 
 /// Some(true): a switched-on rule matches. Some(false): none does. None: cannot tell.
 fn rules_match(s: &Settings) -> Option<bool> {
-    let front = unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() { None } else { window_exe(hwnd) }
-    };
+    let hwnd = unsafe { GetForegroundWindow() };
+    let front = if hwnd.is_null() { None } else { unsafe { window_exe(hwnd) } };
+    let full = front.is_some() && unsafe { fills_screen(hwnd) };
     let mut unknown = false;
     if !s.apps.is_empty() {
         match &front {
@@ -1019,6 +1043,13 @@ fn rules_match(s: &Settings) -> Option<bool> {
             unknown = true;
         } else if power.SystemStatusFlag == 1 {
             return Some(true);
+        }
+    }
+    if s.when_video {
+        match &front {
+            Some(exe) if full && VIDEO_APPS.contains(&exe.as_str()) => return Some(true),
+            Some(_) => {}
+            None => unknown = true,
         }
     }
     (!unknown).then_some(false)
@@ -1266,6 +1297,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "walk.hug" => s.walk_hug = flag,
             "volume" => s.volume = flag,
             "when.battery" => s.when_battery = flag,
+            "when.video" => s.when_video = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
