@@ -127,7 +127,7 @@ Work on one numbered part at a time, in order. The checker checks each part once
    **Before release:** fix the chase test and the loading tests.
    **Owner rule change (APPROVED 2026-12-27 after the owner's hand test):** file-only detection is cancelled. React to any left-button drag: start only while the left button is held and the pointer has moved more than about 12 px; normal clicks and double-clicks never trigger the pose. Use the approved file-drag pose (one hand on the red dot, the other dragging the toy), never draw a file, stay near the dot using chase speed 30 while held, pick the toy up on release, and notice the button is up if a release is missed. Read only button and position; no clipboard, drop targets or hooks; never block, delay or change real drag and drop; nothing while paused.
 3. Implement all approved settings and defaults from Step B, including instant **My pointer** changes without restarting and all **Use my normal pointer when...** switches. Settings opens only one window. If another program is already using Ctrl+Alt+Shift+M, the tray menu hides the Quit shortcut hint.
-4. Show the approved **Remembering Punch** welcome on first launch.
+4. Show the approved **Remembering Punch** welcome on first launch. **BUILT 2026-12-27** (overnight), awaiting the owner.
 5. Add the approved app icon, Windows installer and start-with-computer behaviour.
 6. After the owner chooses the GitHub repository, implement the startup update check specified below.
 

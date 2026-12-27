@@ -92,9 +92,10 @@ struct Settings {
     walk_carry: bool,
     walk_hug: bool,
     volume: bool,
+    welcomed: bool, // the welcome window has been shown once
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false };
 }
 
 fn settings_path() -> PathBuf {
@@ -120,6 +121,7 @@ fn parse_settings(text: &str) -> Settings {
             "walk.carry" => if let Some(b) = flag { s.walk_carry = b; },
             "walk.hug" => if let Some(b) = flag { s.walk_hug = b; },
             "volume" => if let Some(b) = flag { s.volume = b; },
+            "welcomed" => if let Some(b) = flag { s.welcomed = b; },
             _ => {}
         }
     }
@@ -146,7 +148,7 @@ fn save_settings(s: &Settings) -> bool {
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let text = format!(
+    let mut text = format!(
         "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\n",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
@@ -155,6 +157,9 @@ fn save_settings(s: &Settings) -> bool {
         if s.walk_hug { 1 } else { 0 },
         if s.volume { 1 } else { 0 },
     );
+    if s.welcomed {
+        text.push_str("welcomed=1\n");
+    }
     let tmp = path.with_extension("tmp");
     let ok = std::fs::write(&tmp, &text).is_ok() && std::fs::rename(&tmp, &path).is_ok();
     if !ok {
@@ -927,18 +932,35 @@ fn tray_quit(app: &AppHandle) {
     app.exit(0);
 }
 
-// ---- settings window (single window; closing it never quits Punch) ----
+// ---- settings and welcome windows (one of each; closing them never quits Punch) ----
 fn open_settings(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("settings") {
+    open_window(app, "settings", "settings.html", "Monkey Cursor settings", 920.0, 884.0);
+}
+
+/// First launch only: marked as shown straight away, so it never opens twice.
+/// MC_NO_WELCOME keeps it out of the way of the automated tests.
+fn show_welcome_once(app: &AppHandle) {
+    let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
+    if s.welcomed || std::env::var_os("MC_NO_WELCOME").is_some() {
+        return;
+    }
+    s.welcomed = true;
+    save_settings(&s);
+    drop(s);
+    open_window(app, "welcome", "welcome.html", "Welcome to Monkey Cursor", 640.0, 662.0);
+}
+
+fn open_window(app: &AppHandle, label: &str, page: &str, title: &str, width: f64, height: f64) {
+    if let Some(w) = app.get_webview_window(label) {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
-        log("settings: already open; focused the one window");
+        log(&format!("{label}: already open; focused the one window"));
         return;
     }
-    let mut builder = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("Monkey Cursor settings")
-        .inner_size(920.0, 884.0)
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(title)
+        .inner_size(width, height)
         .decorations(false)
         .resizable(false)
         .center();
@@ -949,7 +971,7 @@ fn open_settings(app: &AppHandle) {
         if let Some(max) = std::env::var("MC_MAX_HEIGHT").ok().and_then(|v| v.parse::<f64>().ok()) {
             ah = ah.min(max);
         }
-        let (w, h) = (aw.min(920.0), ah.min(884.0));
+        let (w, h) = (aw.min(width), ah.min(height));
         builder = builder.inner_size(w, h).position(
             area.position.x as f64 / s + (aw - w) / 2.0,
             area.position.y as f64 / s + (area.size.height as f64 / s - h) / 2.0,
@@ -964,9 +986,9 @@ fn open_settings(app: &AppHandle) {
     match builder.build() {
         Ok(w) => {
             let _ = w.set_focus();
-            log("settings: window opened");
+            log(&format!("{label}: window opened"));
         }
-        Err(e) => log(&format!("settings: window failed to open: {e}")),
+        Err(e) => log(&format!("{label}: window failed to open: {e}")),
     }
 }
 
@@ -1018,7 +1040,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
 
 #[tauri::command]
 fn settings_close(window: tauri::WebviewWindow) -> Result<(), String> {
-    log("settings: closed by its X; Punch keeps running");
+    log(&format!("{}: closed; Punch keeps running", window.label()));
     window.close().map_err(|e| e.to_string())
 }
 
@@ -1131,6 +1153,7 @@ pub fn run() {
                 })
                 .build(app)?;
             log("tray icon added (running)");
+            show_welcome_once(app.handle());
 
             // Start the watcher through its launcher, which detaches the real watcher so it is
             // not a child of Punch and survives `taskkill /T` / ending the process tree.

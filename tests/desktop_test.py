@@ -404,6 +404,7 @@ class Punch:
             self.logpath = Path(file.name)
         log(f"app log: {self.logpath}")
         env = dict(env or {})
+        env.setdefault("MC_NO_WELCOME", "1")
         if "MC_SETTINGS" not in env:
             with tempfile.NamedTemporaryFile(prefix="mc-settings-", suffix=".txt", delete=False) as f:
                 fresh = Path(f.name)
