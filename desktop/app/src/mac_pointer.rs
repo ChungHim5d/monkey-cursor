@@ -3,7 +3,7 @@
 // the cursor macOS would have shown, at the same hot spot.
 //
 // The "test-hooks" feature is for the CI test build only, never the DMG: files in /tmp switch
-// on a failing hide, a crash, a hidden Punch window or the old cursor areas.
+// on a failing hide, a crash, a hidden Punch or pointer window, no hiding or the old cursor areas.
 //
 // Getting the normal pointer back:
 // - Pause, Quit, the shortcut and every failure below show it again (restore()).
@@ -85,8 +85,14 @@ pub fn hook(_name: &str) -> bool {
     false
 }
 
+fn show_window(window: &NSWindow) {
+    if !hook("no-window") {
+        window.orderFrontRegardless();
+    }
+}
+
 fn hide_cursor() {
-    if !hook("hide-fails") {
+    if !hook("hide-fails") && !hook("no-hide") {
         unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
     }
 }
@@ -223,10 +229,10 @@ fn place(shown: &Shown, mouse: NSPoint) {
 /// Never two pointers: if anything showed the system cursor, our window goes at once and the
 /// cursor is hidden again. A reason when it will not stay hidden.
 fn keep_hidden(shown: &mut Shown, hz: f64) -> Option<&'static str> {
-    if unsafe { CGCursorIsVisible() } == 0 {
+    if unsafe { CGCursorIsVisible() } == 0 || hook("no-hide") {
         shown.failed_hides = 0;
         if !shown.window.isVisible() {
-            shown.window.orderFrontRegardless();
+            show_window(&shown.window);
         }
         return None;
     }
@@ -234,7 +240,7 @@ fn keep_hidden(shown: &mut Shown, hz: f64) -> Option<&'static str> {
     hide_cursor();
     shown.hides += 1;
     if unsafe { CGCursorIsVisible() } == 0 {
-        shown.window.orderFrontRegardless();
+        show_window(&shown.window);
         shown.failed_hides = 0;
         return None;
     }
@@ -265,6 +271,10 @@ fn make_window(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSImageVi
         window.setHasShadow(false);
         window.setIgnoresMouseEvents(true);
         window.setLevel(NSScreenSaverWindowLevel + 1); // above Punch
+        // it sits under the pointer: it must never choose the cursor itself
+        if !hook("cursor-areas") {
+            window.disableCursorRects();
+        }
         window.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
                 | NSWindowCollectionBehavior::FullScreenAuxiliary
@@ -302,11 +312,11 @@ fn start(state: &mut State, mouse: NSPoint) -> Result<(), &'static str> {
     place(&shown, mouse);
     hide_cursor();
     shown.hides = 1;
-    if unsafe { CGCursorIsVisible() } != 0 {
+    if unsafe { CGCursorIsVisible() } != 0 && !hook("no-hide") {
         unsafe { CGDisplayShowCursor(CGMainDisplayID()) };
         return Err("the normal pointer could not be hidden");
     }
-    shown.window.orderFrontRegardless();
+    show_window(&shown.window);
     state.shown = Some(shown);
     Ok(())
 }
@@ -377,7 +387,7 @@ pub fn frame(wanted: bool, mouse: NSPoint, hz: f64, pressed: bool) {
         }
         if shown.ticks % slow == 0 && shown.window.isVisible() {
             if shown.ticks % (hz as u64).max(1) < slow {
-                shown.window.orderFrontRegardless(); // stay above windows that joined our level
+                show_window(&shown.window); // stay above windows that joined our level
             }
             // half a second in, macOS has had time to report whether our window can be seen
             let seen = shown.window.occlusionState().contains(NSWindowOcclusionState::Visible);

@@ -98,6 +98,9 @@ if [ -n "${LINK:-}" ]; then
   start normal; over_text "normal pointer, delivered app"
   start dot "$HOOKS" cursor-areas; over_text "red dot, old cursor areas, Punch shown"
   start dot "$HOOKS" cursor-areas hide-punch; over_text "red dot, old cursor areas, Punch window hidden"
+  start dot "$HOOKS" no-window; over_text "red dot, cursor hidden but no pointer window"
+  start dot "$HOOKS" no-hide; over_text "red dot, pointer window but cursor not hidden"
+  start dot "$HOOKS" no-hide no-window; over_text "red dot, background cursor setting only"
   start dot; over_text "red dot, delivered app, Punch shown"
   for kind in link:"$LINK" text:"$TEXT" edge:"$EDGE"; do
     "$P" moveto ${kind#*:}; sleep 0.5; want="$("$P" shapes ${kind#*:} 3)"
@@ -140,14 +143,14 @@ done
 start dot "$HOOKS" hide-fails
 if grep -q "red dot off until restart: the normal pointer could not be hidden" "$LOG"; then back "simulated hide failure"
 else say "FAIL simulated hide failure: not in the log ($(state))"; fi
-# the menu: click Punch's face in the menu bar, then walk down with the arrow keys
-for item in Pause:1 Quit:3; do
+# the menu: click Punch's face in the menu bar, then the row (its height on the screen)
+for item in Pause:40 Quit:84; do
   name="${item%:*}"
   dot_on "menu $name" || continue
   if "$P" menu "$(pid)" ${item#*:} "$OUT/menu-$name.png"; then
     sleep 3
     if { [ "$name" = Pause ] && tail -5 "$LOG" | grep -q paused; } || { [ "$name" = Quit ] && [ "$(count)" = 0 ]; }; then back "menu $name"
-    else say "NOT VERIFIED menu $name: the menu did not take the keys"; fi
+    else say "NOT VERIFIED menu $name: the click on the row did nothing"; fi
   else say "NOT VERIFIED menu $name: no menu bar item found"; fi
 done
 
@@ -182,6 +185,7 @@ cleanup; sleep 2; choose dot; "$P" move 0 0; open "$APP" --args --settings; slee
 screencapture -x "$OUT/settings.png"
 say "INFO with the settings window open: $(state)"
 set -- $("$P" window "Monkey Cursor"); SX="${1:-0}"; SY="${2:-0}"
+say "INFO modifier keys macOS still holds before clicking settings: $("$P" flags)"
 press() { "$P" moveto $((SX + $1)) $((SY + $2)); sleep 0.5; "$P" click left; sleep 1.5; }
 setting() {  # <name> <x> <y> <expected line in settings.txt>
   press $2 $3; screencapture -x "$OUT/setting-$1.png"

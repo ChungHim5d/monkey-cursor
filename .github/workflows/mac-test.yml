@@ -48,10 +48,10 @@ jobs:
           key: ${{ steps.dmg.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.10
-          path: desktop/dist/Monkey-Cursor-1.2.10-universal.dmg
+          name: mac-test-1.2.11
+          path: desktop/dist/Monkey-Cursor-1.2.11-universal.dmg
       - name: Test the app from the DMG
-        run: sh tests/mac_app_test.sh desktop/dist/Monkey-Cursor-1.2.10-universal.dmg out desktop/dist/test-hooks/monkey-cursor
+        run: sh tests/mac_app_test.sh desktop/dist/Monkey-Cursor-1.2.11-universal.dmg out desktop/dist/test-hooks/monkey-cursor
       - uses: actions/upload-artifact@v4
         if: always()
         with:

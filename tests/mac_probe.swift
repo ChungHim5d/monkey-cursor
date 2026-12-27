@@ -10,7 +10,9 @@ let visible = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGCu
 
 func point(_ x: String, _ y: String) -> CGPoint { CGPoint(x: screen.midX + Double(x)!, y: screen.midY + Double(y)!) }
 func mouse(_ p: CGPoint) {
-    CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap)
+    let e = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)!
+    e.flags = []  // the quit shortcuts leave Control held otherwise, and a click becomes a right click
+    e.post(tap: .cghidEventTap)
 }
 func windows() -> [(owner: String, pid: Int, bounds: CGRect)] {
     (CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]).map {
@@ -25,14 +27,21 @@ func dot(_ pid: Int) -> CGRect? {
         .map { CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! CFDictionary)! }
 }
 func key(_ code: CGKeyCode) {
-    for down in [true, false] { CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!.post(tap: .cghidEventTap); usleep(80_000) }
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
+        e.flags = []
+        e.post(tap: .cghidEventTap)
+        usleep(80_000)
+    }
 }
 func click(_ button: CGMouseButton) {
     let p = CGEvent(source: nil)!.location
     let types: [CGEventType] = button == .left ? [.leftMouseDown, .leftMouseUp]
         : button == .right ? [.rightMouseDown, .rightMouseUp] : [.otherMouseDown, .otherMouseUp]
     for type in types {
-        CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button)!.post(tap: .cghidEventTap)
+        let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button)!
+        e.flags = []
+        e.post(tap: .cghidEventTap)
         usleep(40_000)
     }
 }
@@ -72,6 +81,7 @@ case "track":  // <pid> <seconds> <speed in points/s>: distance from the dot win
     }
     errors.sort()
     if errors.isEmpty { print("samples=0 missing=\(missing)"); exit(1) }
+    print("over2pt=\(errors.filter { $0 > 2 }.count) ", terminator: "")
     print(String(format: "samples=%d missing=%d median=%.2f p95=%.2f max=%.2f", errors.count, missing,
                  errors[errors.count / 2], errors[errors.count * 95 / 100], errors.last!))
 case "centre":  // <png>: the orange centre of the dot against the pointer, from a screenshot without the system cursor
@@ -125,6 +135,8 @@ case "shapes":  // <x> <y> <seconds>: which cursor macOS reports while the mouse
         last = kind
     }
     print(["ibeam", "arrow", "other", "unknown"].map { "\($0)=\(count[$0]! * 100 / n)%" }.joined(separator: " ") + " changes=\(changes) samples=\(n)")
+case "flags":
+    print(CGEventSource.flagsState(.hidSystemState).intersection([.maskControl, .maskShift, .maskCommand, .maskAlternate]).rawValue)
 case "click":  // left | right | middle, where the pointer is
     click(a[1] == "left" ? .left : a[1] == "right" ? .right : .center)
 case "key":
@@ -134,14 +146,14 @@ case "scroll":  // <lines>: six wheel events that way
         CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: Int32(a[1])!, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
         usleep(100_000)
     }
-case "menu":  // <pid> <steps down> <png>: open the menu bar item, picture it, choose that row
+case "menu":  // <pid> <row y> <png>: open the menu bar item, picture it, click the row
     guard let item = windows().first(where: { $0.pid == Int(a[1])! && $0.bounds.minY == 0 && $0.bounds.height < 50 }) else { exit(1) }
     let p = CGPoint(x: item.bounds.midX, y: item.bounds.midY)
     CGWarpMouseCursorPosition(p); mouse(p); usleep(300_000); click(.left); sleep(1)
     let shot = Process(); shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); shot.arguments = ["-x", a[3]]
     try! shot.run(); shot.waitUntilExit()
-    for _ in 0..<Int(a[2])! { key(125) }
-    key(36)
+    let row = CGPoint(x: item.bounds.midX, y: Double(a[2])!)
+    mouse(row); usleep(400_000); click(.left)
 case "crop":  // <png> <out png>: 120x80 points round the pointer, four times larger
     let image = NSBitmapImageRep(data: FileManager.default.contents(atPath: a[1])!)!.cgImage!
     let scale = Double(image.width) / screen.width, p = CGEvent(source: nil)!.location
