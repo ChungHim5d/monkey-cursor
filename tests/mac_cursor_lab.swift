@@ -1,6 +1,6 @@
 // Temporary: a bare background program that does what mac_pointer.rs does, one ingredient at a
 // time, to find which one turns the I-beam into the arrow and what shows a hidden cursor.
-//   lab <seconds> [window] [resize] [order] [pulse] [reset]
+//   lab <seconds> [window] [resize] [order] [pulse] [reset] [once]
 import AppKit
 
 let a = Array(CommandLine.arguments.dropFirst()), on = { (s: String) in a.contains(s) }
@@ -15,7 +15,7 @@ let visible = unsafeBitCast(dlsym(rtld, "CGCursorIsVisible")!, to: Visible.self)
 func background(_ yes: Bool) { _ = setProp(conn(), conn(), "SetsCursorInBackground" as CFString, yes ? kCFBooleanTrue : kCFBooleanFalse) }
 var hides = 0, count = 0, failed = 0, row = 0, worst = 0
 func hide() {
-    background(true)
+    if !on("once") || hides == 0 { background(true) }  // the app itself sets it only once
     if on("reset") { while count > 0 { CGDisplayShowCursor(CGMainDisplayID()); count -= 1 } }
     CGDisplayHideCursor(CGMainDisplayID()); hides += 1; count += 1
     if visible() != 0 { failed += 1; row += 1; worst = max(worst, row) } else { row = 0 }
