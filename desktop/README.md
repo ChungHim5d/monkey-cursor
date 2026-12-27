@@ -367,8 +367,14 @@ Writes `reports/loading-evidence.log`.
 ## What this build does not do yet
 
 No "Use my normal pointer when…" switches (part 3 part B),
-no update check (part 6) and no Mac
+no Mac
 support. The mouse wheel is not forwarded to the page.
+
+## Update check
+
+At startup Punch asks GitHub for the latest release of `ChungHim5d/monkey-cursor` (change
+`RELEASES_API` and `RELEASES_PAGE` in `windows.rs` if the repository differs). Only a newer
+version shows a dialog: **Download** opens the release page, **Later** closes it.
 
 ## Installer (current user, no administrator prompt)
 

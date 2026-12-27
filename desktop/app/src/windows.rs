@@ -33,6 +33,9 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{CreateEventW, CreateMutexW, WaitForSingleObject};
+use windows_sys::Win32::UI::Controls::{
+    TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForMonitor;
 use windows_sys::Win32::UI::Input::{
     GetRawInputData, RegisterRawInputDevices, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RID_INPUT,
@@ -253,6 +256,64 @@ fn set_autostart(on: bool) {
         }
     };
     log(&format!("start with the computer: on={on} err={err}"));
+}
+
+// ---- update check: once at startup; says nothing when offline, on errors or with no release ----
+const RELEASES_API: &str = "https://api.github.com/repos/ChungHim5d/monkey-cursor/releases/latest";
+const RELEASES_PAGE: &str = "https://github.com/ChungHim5d/monkey-cursor/releases/latest";
+
+/// "v1.2.3" as numbers, so 0.10.0 is newer than 0.9.0. None for anything else.
+fn version(v: &str) -> Option<Vec<u32>> {
+    v.trim().trim_start_matches('v').split('.').map(|n| n.parse().ok()).collect()
+}
+
+/// The release's version, only if it is newer than this build.
+fn newer_release(json: &str) -> Option<String> {
+    let tag = json.split_once("\"tag_name\"")?.1.split('"').nth(1)?;
+    (version(tag)? > version(env!("CARGO_PKG_VERSION"))?).then(|| tag.trim_start_matches('v').to_string())
+}
+
+fn update_thread() {
+    // MC_UPDATE_URL lets tests stand in for GitHub; the page Download opens is always the fixed one.
+    let url = std::env::var("MC_UPDATE_URL").unwrap_or_else(|_| RELEASES_API.to_string());
+    let Some(root) = std::env::var_os("SystemRoot") else { return };
+    let curl = PathBuf::from(root).join("System32").join("curl.exe"); // ships with Windows
+    let out = std::process::Command::new(curl)
+        .args(["-sfL", "--max-time", "10", "-A", "MonkeyCursor", &url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let Ok(out) = out else { return };
+    if !out.status.success() {
+        log("update: no answer (offline or no release)");
+        return;
+    }
+    let Some(new) = newer_release(&String::from_utf8_lossy(&out.stdout)) else {
+        log("update: nothing newer");
+        return;
+    };
+    log(&format!("update: {new} available"));
+    let (title, head) = (wide("Monkey Cursor update"), wide(&format!("Monkey Cursor {new} is available")));
+    let (download, later) = (wide("Download"), wide("Later"));
+    let buttons = [
+        TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: download.as_ptr() },
+        TASKDIALOG_BUTTON { nButtonID: 101, pszButtonText: later.as_ptr() },
+    ];
+    unsafe {
+        let mut c: TASKDIALOGCONFIG = std::mem::zeroed();
+        c.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
+        c.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION; // Esc or ✕ counts as Later
+        c.pszWindowTitle = title.as_ptr();
+        c.pszMainInstruction = head.as_ptr();
+        c.cButtons = 2;
+        c.pButtons = buttons.as_ptr();
+        c.nDefaultButton = 101;
+        let mut pressed = 0;
+        let hr = TaskDialogIndirect(&c, &mut pressed, ptr::null_mut(), ptr::null_mut());
+        log(&format!("update: dialog hr={hr} button={pressed}"));
+        if hr == 0 && pressed == 100 {
+            let _ = std::process::Command::new("explorer.exe").arg(RELEASES_PAGE).spawn();
+        }
+    }
 }
 
 // ---- pointer replacement (system cursors replaced in memory, never persisted) ----
@@ -1204,6 +1265,7 @@ pub fn run() {
                 Err(e) => log(&format!("watcher failed to start: {e}; fallback")),
             }
             std::thread::spawn(session_thread);
+            std::thread::spawn(update_thread);
             let volume_app = app.handle().clone();
             std::thread::spawn(move || volume_thread(volume_app));
             let loading_app = app.handle().clone();
