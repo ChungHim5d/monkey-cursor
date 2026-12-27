@@ -120,10 +120,11 @@ struct Settings {
     when_present: bool,
     in_captures: bool, // show Punch in screenshots and recordings
     when_typing: bool,
+    update_auto: bool, // check for a newer release when Monkey Cursor starts
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, update_auto: true, apps: Vec::new() };
 }
 
 fn settings_path() -> PathBuf {
@@ -155,6 +156,7 @@ fn parse_settings(text: &str) -> Settings {
             "when.present" => if let Some(b) = flag { s.when_present = b; },
             "show.captures" => if let Some(b) = flag { s.in_captures = b; },
             "when.typing" => if let Some(b) = flag { s.when_typing = b; },
+            "update.auto" => if let Some(b) = flag { s.update_auto = b; },
             "app" => add_app(&mut s.apps, v),
             _ => {}
         }
@@ -196,6 +198,7 @@ fn save_settings(s: &Settings) -> bool {
     text.push_str(&format!("when.present={}\n", s.when_present as u8));
     text.push_str(&format!("show.captures={}\n", s.in_captures as u8));
     text.push_str(&format!("when.typing={}\n", s.when_typing as u8));
+    text.push_str(&format!("update.auto={}\n", s.update_auto as u8));
     if s.welcomed {
         text.push_str("welcomed=1\n");
     }
@@ -212,7 +215,7 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"update.auto\":{},\"version\":\"{}\",\"apps\":[{}]}}",
         if s.pointer_dot { "dot" } else { "normal" },
         match s.size { 0 => "small", 1 => "medium", _ => "large" },
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
@@ -223,6 +226,8 @@ fn settings_json(s: &Settings) -> String {
         s.in_captures || !can_exclude(),
         if !can_exclude() { "old" } else if CAPTURE_FAILED.load(SeqCst) { "failed" } else { "" },
         s.when_typing,
+        s.update_auto,
+        env!("CARGO_PKG_VERSION"),
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
     )
 }
@@ -315,23 +320,54 @@ fn newer_release(json: &str) -> Option<String> {
     (version(tag)? > version(env!("CARGO_PKG_VERSION"))?).then(|| tag.trim_start_matches('v').to_string())
 }
 
-fn update_thread() {
-    // MC_UPDATE_URL lets tests stand in for GitHub; the page Download opens is always the fixed one.
+/// Asks GitHub for the latest release. Ok(None) means the newest one is already this build;
+/// Err means no answer or no readable release. MC_UPDATE_URL lets tests stand in for GitHub.
+fn fetch_latest() -> Result<Option<String>, ()> {
     let url = std::env::var("MC_UPDATE_URL").unwrap_or_else(|_| RELEASES_API.to_string());
-    let Some(root) = std::env::var_os("SystemRoot") else { return };
+    let root = std::env::var_os("SystemRoot").ok_or(())?;
     let curl = PathBuf::from(root).join("System32").join("curl.exe"); // ships with Windows
     let out = std::process::Command::new(curl)
         .args(["-sfL", "--max-time", "10", "-A", "MonkeyCursor", &url])
         .creation_flags(CREATE_NO_WINDOW)
-        .output();
-    let Ok(out) = out else { return };
+        .output()
+        .map_err(|_| ())?;
     if !out.status.success() {
-        log("update: no answer (offline or no release)");
-        return;
+        return Err(());
     }
-    let Some(new) = newer_release(&String::from_utf8_lossy(&out.stdout)) else {
-        log("update: nothing newer");
-        return;
+    let body = String::from_utf8_lossy(&out.stdout);
+    if !body.contains("\"tag_name\"") {
+        return Err(());
+    }
+    Ok(newer_release(&body))
+}
+
+/// Settings → Check for updates. Replies with the status for the page to show.
+#[tauri::command]
+async fn check_update() -> String {
+    match tauri::async_runtime::spawn_blocking(fetch_latest).await {
+        Ok(Ok(Some(v))) => format!("{{\"status\":\"newer\",\"version\":\"{v}\"}}"),
+        Ok(Ok(None)) => "{\"status\":\"newest\"}".to_string(),
+        _ => "{\"status\":\"error\"}".to_string(),
+    }
+}
+
+/// Settings → Download opens the releases page in the browser; never downloads or installs by itself.
+#[tauri::command]
+fn open_release_page() {
+    let _ = std::process::Command::new("explorer.exe").arg(RELEASES_PAGE).spawn();
+}
+
+fn update_thread() {
+    let new = match fetch_latest() {
+        Ok(Some(new)) => new,
+        Ok(None) => {
+            log("update: nothing newer");
+            return;
+        }
+        Err(()) => {
+            log("update: no answer (offline or no release)");
+            return;
+        }
     };
     log(&format!("update: {new} available"));
     let (title, head) = (wide("Monkey Cursor update"), wide(&format!("Monkey Cursor {new} is available")));
@@ -353,7 +389,7 @@ fn update_thread() {
         let hr = TaskDialogIndirect(&c, &mut pressed, ptr::null_mut(), ptr::null_mut());
         log(&format!("update: dialog hr={hr} button={pressed}"));
         if hr == 0 && pressed == 100 {
-            let _ = std::process::Command::new("explorer.exe").arg(RELEASES_PAGE).spawn();
+            open_release_page();
         }
     }
 }
@@ -1421,6 +1457,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "when.present" => s.when_present = flag,
             "show.captures" => if can_exclude() { s.in_captures = apply_captures(flag); },
             "when.typing" => s.when_typing = flag,
+            "update.auto" => s.update_auto = flag,
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
             _ => {}
@@ -1503,7 +1540,7 @@ pub fn run() {
     }
 
     let app = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![tick, note, get_settings, set_setting, open_apps, settings_close, settings_drag])
+        .invoke_handler(tauri::generate_handler![tick, note, get_settings, set_setting, open_apps, settings_close, settings_drag, check_update, open_release_page])
         .setup(move |app| {
             let (_, _, l, t, w, h, _) = unsafe { read_cursor() };
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -1589,7 +1626,11 @@ pub fn run() {
                 Err(e) => log(&format!("watcher failed to start: {e}; fallback")),
             }
             std::thread::spawn(session_thread);
-            std::thread::spawn(update_thread);
+            if current_settings().update_auto {
+                std::thread::spawn(update_thread);
+            } else {
+                log("update: automatic check at start is off");
+            }
             let volume_app = app.handle().clone();
             std::thread::spawn(move || volume_thread(volume_app));
             let loading_app = app.handle().clone();
@@ -1748,4 +1789,38 @@ fn poll_loop(app: tauri::AppHandle, replace: bool) {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_auto_defaults_on_and_round_trips() {
+        assert!(Settings::DEFAULT.update_auto);
+        assert!(parse_settings("").update_auto);
+        assert!(!parse_settings("update.auto=0").update_auto);
+        assert!(parse_settings("update.auto=1").update_auto);
+        // the saved file keeps the switch
+        let path = std::env::temp_dir().join(format!("mc-settings-test-{}.txt", std::process::id()));
+        std::env::set_var("MC_SETTINGS", &path);
+        let _ = std::fs::remove_file(&path);
+        let mut s = Settings::DEFAULT;
+        s.update_auto = false;
+        assert!(save_settings(&s));
+        assert!(!load_settings().update_auto);
+        let _ = std::fs::remove_file(&path);
+        std::env::remove_var("MC_SETTINGS");
+    }
+
+    #[test]
+    fn version_and_update_status_fields() {
+        let j = settings_json(&Settings::DEFAULT);
+        assert!(j.contains("\"version\":\"1.2.0\""), "{j}");
+        assert!(j.contains("\"update.auto\":true"), "{j}");
+        assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
+        assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.1.0\"}"), None);
+        assert_eq!(newer_release("{}"), None);
+    }
 }

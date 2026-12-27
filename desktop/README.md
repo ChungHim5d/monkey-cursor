@@ -11,8 +11,7 @@ replacement, the watcher and the shortcut are unchanged.
 
 `desktop/app/src/main.rs` and `desktop/watcher/src/main.rs` are small cross-platform entry
 points. All Windows code for each is in its own `windows.rs` selected by one
-`#[cfg(target_os = "windows")]`; `mac.rs` in each is a Step E placeholder that does
-nothing and never hides the pointer. Windows crates are `[target.'cfg(windows)'.dependencies]`.
+`#[cfg(target_os = "windows")]`; `mac.rs` in each holds the Mac work (see below). Windows crates are `[target.'cfg(windows)'.dependencies]`.
 
 ## Build (needs Rust, MSVC Build Tools and the WebView2 runtime)
 
@@ -259,15 +258,20 @@ when the switch moves. Below build 19041 it is never called. Saved as `show.capt
 
 ## Update check
 
-At startup Punch asks GitHub for the latest release of `ChungHim5d/monkey-cursor` (change
-`RELEASES_API` and `RELEASES_PAGE` in `windows.rs` if the repository differs). Only a newer
-version shows a dialog: **Download** opens the release page, **Later** closes it.
+Settings ends with **Monkey Cursor** and the real version, **Check for updates** and
+**Check for updates when Monkey Cursor starts** (on by default, saved as `update.auto`).
+Check for updates shows **Checking…**, then **You have the newest version.**, or
+**Version X is available.** with **Download**, which opens the release page, or
+**Could not check. Try again later.** At startup, when the switch is on, Punch asks GitHub
+for the latest release of `ChungHim5d/monkey-cursor` (change `RELEASES_API` and
+`RELEASES_PAGE` in `windows.rs` if the repository differs). Only a newer version shows a
+dialog: **Download** opens the release page, **Later** closes it.
 
 ## Installer (current user, no administrator prompt)
 
 `python desktop/release.py` builds the programs without private paths, checks them
 (`tests/check_paths.py`) and runs NSIS. It writes
-`target/release/Monkey-Cursor-Setup-1.1.0.exe`, which installs to
+`target/release/Monkey-Cursor-Setup-1.2.0.exe`, which installs to
 `%LOCALAPPDATA%\Programs\Monkey Cursor`. Settings → **Start with the computer** (off by default) adds
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.

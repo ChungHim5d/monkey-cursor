@@ -139,7 +139,15 @@
   .apps .browse input{position:absolute;opacity:0;width:1px}
   .app .title .close{appearance:none;border:0;background:none;padding:0 2px;margin:0;font:inherit;color:inherit;cursor:pointer;line-height:1}
   .app .title .close:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-
+  /* bottom bar: name, real version, update check and its automatic switch */
+  .about{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:12px 24px;border-top:1px solid var(--line);background:var(--bar);font-size:13px;line-height:18px}
+  .about-name{display:flex;align-items:baseline;gap:8px} .about-name b{font:600 15px/20px ui-rounded,system-ui,sans-serif;letter-spacing:.02em} .about-name small{color:var(--soft);font-size:13px;line-height:18px}
+  .about-update{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+  .about .checkline{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .about button{appearance:none;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--pick);font:600 13px/18px ui-rounded,system-ui,sans-serif;padding:4px 12px;cursor:pointer}
+  .about button:disabled{opacity:.6;cursor:default} .about button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .about .download[hidden]{display:none}
+  .about-update .row{border-top:0;padding:0;min-height:0;gap:10px}
 </style>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
@@ -208,6 +216,13 @@
         <p>You can always use Pause in his menu.</p>
       </div>
     </div>
+    <footer class="about" aria-label="About Monkey Cursor">
+      <div class="about-name"><b>Monkey Cursor</b><small id="version"></small></div>
+      <div class="about-update">
+        <div class="checkline"><button id="check-updates" type="button">Check for updates</button><span id="update-state" role="status"></span><button id="download" class="download" type="button" hidden>Download</button></div>
+        <label class="row"><span>Check for updates when Monkey Cursor starts</span><input type="checkbox" role="switch" id="update-auto" checked></label>
+      </div>
+    </footer>
   </section>
 
 <script>
@@ -231,6 +246,8 @@
     $('#captures').disabled = s['captures.note'] === 'old';
     $('#captures-note').textContent = why[s['captures.note']] || about;
     $('#autostart').checked = !!s.autostart;
+    $('#version').textContent = s.version ? 'Version ' + s.version : '';
+    $('#update-auto').checked = s['update.auto'] !== false;
     all('[data-when]').forEach(el => { el.checked = !!s['when.' + el.dataset.when]; });
     showApps(s.apps || []);
     $('#mine-note').textContent = s.blocked ? 'Restart Monkey Cursor to use the red dot again.' : note;
@@ -270,6 +287,29 @@
   all('[data-when]').forEach(el => el.addEventListener('change', () => send('when.' + el.dataset.when, String(el.checked))));
   $('#captures').addEventListener('change', e => send('show.captures', String(e.target.checked)));
   $('#autostart').addEventListener('change', e => send('autostart', String(e.target.checked)));
+  $('#update-auto').addEventListener('change', e => send('update.auto', String(e.target.checked)));
+  // Check for updates: Checking… → newest, version X with Download, or could not check. Download only opens the release page.
+  let checking = false;
+  function updateState(state, version) {
+    const text = $('#update-state'), dl = $('#download');
+    dl.hidden = true;
+    text.textContent = state === 'checking' ? 'Checking…'
+      : state === 'newest' ? 'You have the newest version.'
+      : state === 'newer' ? `Version ${version} is available.`
+      : state === 'error' ? 'Could not check. Try again later.' : '';
+    dl.hidden = state !== 'newer';
+  }
+  $('#check-updates').addEventListener('click', () => {
+    if (!invoke || checking) return;
+    checking = true;
+    $('#check-updates').disabled = true;
+    updateState('checking');
+    invoke('check_update')
+      .then(r => { const o = JSON.parse(r); updateState(o.status, o.version); })
+      .catch(() => updateState('error'))
+      .finally(() => { checking = false; $('#check-updates').disabled = false; });
+  });
+  $('#download').addEventListener('click', () => invoke && invoke('open_release_page'));
   $('#close').addEventListener('click', () => invoke && invoke('settings_close'));
   $('.title').addEventListener('mousedown', e => { if (e.target.id !== 'close' && e.button === 0 && invoke) invoke('settings_drag'); });
   const refresh = () => invoke('get_settings').then(r => show(JSON.parse(r))).catch(() => {});
