@@ -19,21 +19,39 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      # the same sources give back the last DMG, so a change to the tests alone builds nothing
+      - id: dmg
+        uses: actions/cache/restore@v4
+        with:
+          path: desktop/dist
+          key: mac-dmg-${{ hashFiles('desktop/app/**', 'desktop/watcher/**', 'desktop/Cargo.*', 'desktop/mac-release.sh', 'index.html') }}
       - uses: Swatinem/rust-cache@v2
+        if: steps.dmg.outputs.cache-hit != 'true'
         with:
           workspaces: desktop
       - name: Unit tests (Mac)
+        if: steps.dmg.outputs.cache-hit != 'true'
         working-directory: desktop
         run: cargo test --locked -p monkey-cursor
-      - name: Build universal app and DMG
+      - name: Build universal app, DMG and the test-only binary
+        if: steps.dmg.outputs.cache-hit != 'true'
         working-directory: desktop
-        run: sh mac-release.sh
+        run: |
+          sh mac-release.sh
+          cargo build --release --locked --target aarch64-apple-darwin --features test-hooks
+          mkdir -p dist/test-hooks
+          cp target/aarch64-apple-darwin/release/monkey-cursor dist/test-hooks/
+      - uses: actions/cache/save@v4
+        if: steps.dmg.outputs.cache-hit != 'true'
+        with:
+          path: desktop/dist
+          key: ${{ steps.dmg.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.9
-          path: desktop/dist/Monkey-Cursor-1.2.9-universal.dmg
+          name: mac-test-1.2.10
+          path: desktop/dist/Monkey-Cursor-1.2.10-universal.dmg
       - name: Test the app from the DMG
-        run: sh tests/mac_app_test.sh desktop/dist/Monkey-Cursor-1.2.9-universal.dmg out
+        run: sh tests/mac_app_test.sh desktop/dist/Monkey-Cursor-1.2.10-universal.dmg out desktop/dist/test-hooks/monkey-cursor
       - uses: actions/upload-artifact@v4
         if: always()
         with:

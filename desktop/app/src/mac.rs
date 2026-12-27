@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.9 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.10 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -11,8 +11,13 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use objc2_app_kit::{NSColor, NSEvent, NSEventMask, NSScreenSaverWindowLevel, NSWindow, NSWindowCollectionBehavior};
-use objc2_foundation::{NSActivityOptions, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer};
+use objc2_app_kit::{
+    NSColor, NSEvent, NSEventMask, NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWorkspace,
+    NSWorkspaceDidActivateApplicationNotification,
+};
+use objc2_foundation::{
+    NSActivityOptions, NSNotification, NSOperationQueue, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer,
+};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
@@ -336,14 +341,19 @@ fn start_timer(win: WebviewWindow) {
     let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
         let dt = last.replace(Instant::now()).elapsed().as_secs_f64().min(0.05);
         let paused = PAUSED.load(SeqCst);
-        pointer::frame(!paused && current_settings().pointer_dot, NSEvent::mouseLocation(), hz);
+        if pointer::hook("crash") {
+            // the test build only: a real bad memory write on the main thread
+            unsafe { ptr::write_volatile(16 as *mut u8, 0) };
+        }
+        let pressed = NSEvent::pressedMouseButtons() != 0;
+        pointer::frame(!paused && current_settings().pointer_dot, NSEvent::mouseLocation(), hz, pressed);
         if paused {
             return;
         }
         // the window sits so that SPOT in index.html is just beside the pointer (bridge.js BESIDE)
         let (x, y) = pointer_pos();
         let to = (x + 36.0 - 254.0, y + 10.0 - 226.0);
-        let clicking = NSEvent::pressedMouseButtons() != 0 || now_ms() - CLICKED.load(SeqCst) < 500;
+        let clicking = pressed || now_ms() - CLICKED.load(SeqCst) < 500;
         let from = at.get();
         let next = follow_step(from.unwrap_or(to), to, dt, clicking);
         if from != Some(next) {
@@ -362,6 +372,13 @@ fn start_timer(win: WebviewWindow) {
         &NSString::from_str("Following the pointer"),
     );
     std::mem::forget(activity);
+    let switched = RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| pointer::app_switched(hz));
+    unsafe {
+        let observer = NSWorkspace::sharedWorkspace().notificationCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSWorkspaceDidActivateApplicationNotification), None, Some(&NSOperationQueue::mainQueue()), &switched,
+        );
+        std::mem::forget(observer);
+    }
     log(&format!("following at {hz:.0} Hz"));
 }
 
@@ -572,6 +589,18 @@ fn set_paused(app: &AppHandle, paused: bool) {
     }
 }
 
+/// WebKit sets the arrow whenever its view hears the mouse, and with SetsCursorInBackground
+/// that replaces the I-beam of the app underneath. Punch never needs those events (bridge.js
+/// is fed by `tick`), so his window stops listening.
+fn deafen(view: &NSView) {
+    for area in view.trackingAreas().iter() {
+        view.removeTrackingArea(&area);
+    }
+    for child in view.subviews().iter() {
+        deafen(&child);
+    }
+}
+
 /// Single instance: an exclusive lock held for the life of the process.
 fn take_lock() -> Result<(), &'static str> {
     unsafe {
@@ -692,6 +721,12 @@ pub fn run() {
                     w.setBackgroundColor(Some(&NSColor::clearColor()));
                     w.setHasShadow(false);
                     w.setIgnoresMouseEvents(true);
+                    if !pointer::hook("cursor-areas") {
+                        w.disableCursorRects();
+                        if let Some(view) = w.contentView() {
+                            deafen(&view);
+                        }
+                    }
                     w.setLevel(NSScreenSaverWindowLevel);
                     w.setCollectionBehavior(
                         NSWindowCollectionBehavior::CanJoinAllSpaces
@@ -701,7 +736,9 @@ pub fn run() {
                     );
                 }
             }
-            win.show()?;
+            if !pointer::hook("hide-punch") {
+                win.show()?;
+            }
             log("overlay shown beside the normal pointer");
             install_hotkeys();
             install_mouse_monitor();

@@ -2,6 +2,9 @@
 // centred on the real mouse shows the dot instead, or, over text, links and edges, a copy of
 // the cursor macOS would have shown, at the same hot spot.
 //
+// The "test-hooks" feature is for the CI test build only, never the DMG: files in /tmp switch
+// on a failing hide, a crash, a hidden Punch window or the old cursor areas.
+//
 // Getting the normal pointer back:
 // - Pause, Quit, the shortcut and every failure below show it again (restore()).
 // - A crash or force quit: macOS itself drops a dead process's cursor hiding.
@@ -56,6 +59,8 @@ struct Shown {
     failed_hides: u32,
     unseen: u32,
     no_image: u32,
+    mouse: NSPoint,
+    still: u64, // ticks since the mouse last moved or a button was down
 }
 
 #[derive(Default)]
@@ -70,6 +75,20 @@ thread_local!(static STATE: RefCell<State> = RefCell::new(State::default()));
 
 pub fn blocked() -> bool {
     STATE.with_borrow(|s| s.blocked)
+}
+
+/// Whether a test-build switch is on. Always false in the DMG.
+pub fn hook(_name: &str) -> bool {
+    #[cfg(feature = "test-hooks")]
+    return std::path::Path::new("/tmp").join(format!("mc-test-{_name}")).exists();
+    #[cfg(not(feature = "test-hooks"))]
+    false
+}
+
+fn hide_cursor() {
+    if !hook("hide-fails") {
+        unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
+    }
 }
 
 /// CoreGraphics only lets the front app hide the cursor unless this private switch is set.
@@ -195,7 +214,43 @@ fn apply(shown: &mut Shown) -> bool {
 
 /// Cocoa coordinates (origin bottom left); the hot spot is measured from the image's top left.
 fn place(shown: &Shown, mouse: NSPoint) {
-    shown.window.setFrameOrigin(NSPoint::new(mouse.x - shown.hot.x, mouse.y - (shown.height - shown.hot.y)));
+    let to = NSPoint::new(mouse.x - shown.hot.x, mouse.y - (shown.height - shown.hot.y));
+    if shown.window.frame().origin != to {
+        shown.window.setFrameOrigin(to);
+    }
+}
+
+/// Never two pointers: if anything showed the system cursor, our window goes at once and the
+/// cursor is hidden again. A reason when it will not stay hidden.
+fn keep_hidden(shown: &mut Shown, hz: f64) -> Option<&'static str> {
+    if unsafe { CGCursorIsVisible() } == 0 {
+        shown.failed_hides = 0;
+        if !shown.window.isVisible() {
+            shown.window.orderFrontRegardless();
+        }
+        return None;
+    }
+    shown.window.orderOut(None);
+    hide_cursor();
+    shown.hides += 1;
+    if unsafe { CGCursorIsVisible() } == 0 {
+        shown.window.orderFrontRegardless();
+        shown.failed_hides = 0;
+        return None;
+    }
+    shown.failed_hides += 1;
+    (shown.failed_hides > (hz / 5.0) as u32).then_some("the normal pointer would not stay hidden")
+}
+
+/// Another app came to the front: check now rather than at the next tick.
+pub fn app_switched(hz: f64) {
+    STATE.with(|s| {
+        let Ok(mut state) = s.try_borrow_mut() else { return };
+        let why = state.shown.as_mut().and_then(|shown| keep_hidden(shown, hz));
+        if let Some(why) = why {
+            block(&mut state, why);
+        }
+    });
 }
 
 fn make_window(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSImageView>) {
@@ -238,15 +293,19 @@ fn start(state: &mut State, mouse: NSPoint) -> Result<(), &'static str> {
     let (window, view) = make_window(mtm);
     let mut shown = Shown {
         window, view, look: Look::Copy { w: 0.0, h: 0.0, hx: 0.0, hy: 0.0 },
-        hot: NSPoint::new(0.0, 0.0), height: 32.0, hides: 0, ticks: 0, failed_hides: 0, unseen: 0, no_image: 0,
+        hot: NSPoint::new(0.0, 0.0), height: 32.0, hides: 0, ticks: 0, failed_hides: 0, unseen: 0, no_image: 0, mouse, still: 0,
     };
     state.watcher = Some(watcher);
     if !apply(&mut shown) {
         return Err("the current pointer could not be read");
     }
     place(&shown, mouse);
-    unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
+    hide_cursor();
     shown.hides = 1;
+    if unsafe { CGCursorIsVisible() } != 0 {
+        unsafe { CGDisplayShowCursor(CGMainDisplayID()) };
+        return Err("the normal pointer could not be hidden");
+    }
     shown.window.orderFrontRegardless();
     state.shown = Some(shown);
     Ok(())
@@ -277,7 +336,7 @@ pub fn restore() {
 }
 
 /// Called from the refresh timer. `wanted` is the Red dot setting while not paused.
-pub fn frame(wanted: bool, mouse: NSPoint, hz: f64) {
+pub fn frame(wanted: bool, mouse: NSPoint, hz: f64, pressed: bool) {
     STATE.with_borrow_mut(|state| {
         let slow = (hz / 10.0).max(1.0) as u64; // about 10 times a second
         if state.shown.is_none() {
@@ -290,11 +349,12 @@ pub fn frame(wanted: bool, mouse: NSPoint, hz: f64) {
             }
             return;
         }
-        if !wanted || screen_away() {
+        // asking macOS about the screen costs more than the rest of a tick: ten times a second
+        let beat = state.shown.as_ref().is_some_and(|s| s.ticks % slow == 0);
+        if !wanted || (beat && screen_away()) {
             stop(state);
             return;
         }
-        let beat = state.shown.as_ref().is_some_and(|s| s.ticks % slow == 0);
         let watcher_ok = state.watcher.as_mut().is_some_and(|w| {
             // the heartbeat: it stops whenever this main thread does
             (!beat || w.stdin.as_mut().is_some_and(|i| i.write_all(b".").is_ok())) && matches!(w.try_wait(), Ok(None))
@@ -302,34 +362,26 @@ pub fn frame(wanted: bool, mouse: NSPoint, hz: f64) {
         let Some(shown) = state.shown.as_mut() else { return };
         shown.ticks += 1;
         let mut why = (!watcher_ok).then_some("the safety watcher stopped");
+        why = keep_hidden(shown, hz).or(why);
+        shown.still = if pressed || mouse != shown.mouse { 0 } else { shown.still + 1 };
+        shown.mouse = mouse;
         place(shown, mouse);
-        if shown.ticks % (hz / 30.0).max(1.0) as u64 == 0 {
+        // the shape is read 30 times a second while the mouse is in use, 10 once it has rested
+        let every = if shown.still > hz as u64 { slow } else { (hz / 30.0).max(1.0) as u64 };
+        if shown.ticks % every == 0 {
             shown.no_image = if apply(shown) { 0 } else { shown.no_image + 1 };
             place(shown, mouse);
             if shown.no_image > 3 {
                 why = Some("the current pointer could not be read");
             }
         }
-        if shown.ticks % slow == 0 {
-            if unsafe { CGCursorIsVisible() } != 0 {
-                // another app showed it: hide ours at once, so there are never two, and hide theirs
-                shown.window.orderOut(None);
-                unsafe { CGDisplayHideCursor(CGMainDisplayID()) };
-                shown.hides += 1;
-                shown.failed_hides += 1;
-                if unsafe { CGCursorIsVisible() } == 0 {
-                    shown.window.orderFrontRegardless();
-                    shown.failed_hides = 0;
-                } else if shown.failed_hides > 2 {
-                    why = Some("the normal pointer would not stay hidden");
-                }
-            } else {
-                shown.failed_hides = 0;
-                shown.window.orderFrontRegardless();
-                // half a second in, macOS has had time to report whether our window can be seen
-                let seen = shown.window.occlusionState().contains(NSWindowOcclusionState::Visible);
-                shown.unseen = if seen || shown.ticks <= hz as u64 / 2 { 0 } else { shown.unseen + 1 };
+        if shown.ticks % slow == 0 && shown.window.isVisible() {
+            if shown.ticks % (hz as u64).max(1) < slow {
+                shown.window.orderFrontRegardless(); // stay above windows that joined our level
             }
+            // half a second in, macOS has had time to report whether our window can be seen
+            let seen = shown.window.occlusionState().contains(NSWindowOcclusionState::Visible);
+            shown.unseen = if seen || shown.ticks <= hz as u64 / 2 { 0 } else { shown.unseen + 1 };
         }
         let covered = shown.unseen >= 2;
         if let Some(why) = why {

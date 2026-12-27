@@ -1,10 +1,10 @@
 #!/bin/sh
 # Opens the real app from the DMG on a Mac CI runner and tests the red dot pointer.
-#   sh tests/mac_app_test.sh <dmg> <output folder>
+#   sh tests/mac_app_test.sh <dmg> <output folder> <test-hooks binary>
 # Every line of result.txt is PASS, FAIL, NOT VERIFIED, CPU or INFO. Exits 1 on any FAIL.
 # The pictures and recording still need a person to look at them.
 set -u
-DMG="$1"; OUT="$2"; mkdir -p "$OUT"; RESULT="$OUT/result.txt"; : > "$RESULT"
+DMG="$1"; OUT="$2"; HOOKS_BIN="$3"; mkdir -p "$OUT"; RESULT="$OUT/result.txt"; : > "$RESULT"
 APP="/Applications/Monkey Cursor.app"; LOG="$HOME/Library/Logs/MonkeyCursor.log"
 SETTINGS="$HOME/Library/Application Support/MonkeyCursor/settings.txt"
 say() { echo "$*" | tee -a "$RESULT"; }
@@ -12,11 +12,14 @@ pid() { pgrep -f 'MacOS/monkey-cursor($| --settings)' | head -1; }
 count() { pgrep -f 'MacOS/monkey-cursor($| --settings)' | wc -l | tr -d ' '; }
 watchers() { pgrep -f 'MacOS/monkey-cursor --watch' | wc -l | tr -d ' '; }
 state() { p="$(pid)"; "$P" state "${p:-0}"; }
-cleanup() { pkill -9 -f 'MacOS/monkey-cursor' 2>/dev/null; killall osascript screencapture 2>/dev/null; true; }
+cleanup() { pkill -9 -f 'MacOS/monkey-cursor' 2>/dev/null; killall osascript screencapture 2>/dev/null; rm -f /tmp/mc-test-*; true; }
 trap cleanup EXIT
 choose() { mkdir -p "$(dirname "$SETTINGS")"; printf 'pointer=%s\n' "$1" > "$SETTINGS"; }
-start() {  # dot | normal
-  cleanup; sleep 2; choose "$1"; "$P" move 0 0; open "$APP"; sleep 7
+start() {  # dot | normal [app] [test hooks...]
+  cleanup; sleep 2; choose "$1"; "$P" move 0 0
+  app="${2:-$APP}"; shift; [ $# -gt 0 ] && shift
+  for h in "$@"; do touch "/tmp/mc-test-$h"; done
+  open "$app"; sleep 7
 }
 dot_on() {  # a safety case only means something if the dot really was on
   start dot
@@ -36,6 +39,13 @@ P="$OUT/probe"
 screencapture -x "$OUT/desktop.png" || { say "NOT VERIFIED everything: runner has no screen"; exit 1; }
 hdiutil attach -nobrowse -quiet "$DMG" && cp -R "/Volumes/Monkey Cursor/Monkey Cursor.app" /Applications/ \
   && hdiutil detach -quiet "/Volumes/Monkey Cursor" || { say "FAIL copying the app out of the DMG"; exit 1; }
+# the test-only build: the same app with the binary that has the test switches
+HOOKS="$PWD/$OUT/hooks/Monkey Cursor.app"
+mkdir -p "$OUT/hooks" && cp -R "$APP" "$HOOKS" && cp "$HOOKS_BIN" "$HOOKS/Contents/MacOS/monkey-cursor" \
+  && chmod +x "$HOOKS/Contents/MacOS/monkey-cursor" && codesign --force --deep --sign - "$HOOKS" || { say "FAIL making the test copy"; exit 1; }
+if ! grep -qa 'mc-test-' "$APP/Contents/MacOS/monkey-cursor" && grep -qa 'mc-test-' "$HOOKS/Contents/MacOS/monkey-cursor"; then
+  say "PASS the delivered app has no test switches"
+else say "FAIL test switches: check the delivered app"; fi
 
 # ---- what macOS itself draws over text, a link and a window edge, before Punch is open ----
 printf '%s\n' '{\rtf1\ansi\fs96 {\field{\*\fldinst HYPERLINK "https://example.com"}{\fldrslt LINK LINK LINK LINK LINK LINK}}\par\fs48 plain text plain text plain text\par plain text plain text plain text\par}' > "$OUT/cursors.rtf"
@@ -79,10 +89,23 @@ sleep 6; say "CPU red dot, asleep: $(python3 tests/mac_cpu.py 15)"
 
 # ---- cursor shapes with the red dot on ----
 if [ -n "${LINK:-}" ]; then
-  open -a TextEdit; sleep 2
+  # which cursor macOS reports over text: nothing open, then Punch in four states
+  over_text() {  # <label>
+    open -a TextEdit; sleep 2; "$P" moveto $TEXT; sleep 1
+    say "INFO over text, $1: $("$P" shapes $TEXT 6)"
+  }
+  cleanup; sleep 2; over_text "Punch not running"
+  start normal; over_text "normal pointer, delivered app"
+  start dot "$HOOKS" cursor-areas; over_text "red dot, old cursor areas, Punch shown"
+  start dot "$HOOKS" cursor-areas hide-punch; over_text "red dot, old cursor areas, Punch window hidden"
+  start dot; over_text "red dot, delivered app, Punch shown"
   for kind in link:"$LINK" text:"$TEXT" edge:"$EDGE"; do
-    "$P" moveto ${kind#*:}; sleep 1.5; screencapture -x "$OUT/full.png"; "$P" crop "$OUT/full.png" "$OUT/cursor-${kind%%:*}-punch.png"
-    say "INFO over ${kind%%:*}: $(state); last: $(grep 'pointer drawn' "$LOG" | tail -1 | sed 's/.*pointer drawn: //')"
+    "$P" moveto ${kind#*:}; sleep 0.5; want="$("$P" shapes ${kind#*:} 3)"
+    screencapture -x "$OUT/full.png"; "$P" crop "$OUT/full.png" "$OUT/cursor-${kind%%:*}-punch.png"
+    case "${kind%%:*}:$want" in
+      text:*"ibeam=100%"*|link:*"other=100%"*|edge:*"other=100%"*) say "PASS over ${kind%%:*}: $(state); $want" ;;
+      *) say "FAIL over ${kind%%:*}: $(state); $want" ;;
+    esac
   done
 fi
 
@@ -98,39 +121,95 @@ if wait $w; then say "PASS 5 minutes switching apps: $(cat "$OUT/switching.txt")
 killall TextEdit Calculator "System Settings" 2>/dev/null
 
 # ---- every way out gives the normal pointer back ----
-dot_on "force quit" && { kill -9 "$(pid)"; sleep 3; back "force quit"; }
-dot_on "crash" && { kill -SEGV "$(pid)"; sleep 5; back "crash"; }
+gone() { if kill -0 "$1" 2>/dev/null; then say "FAIL $2: the app is still running"; fi; }
+dot_on "force quit" && { p="$(pid)"; kill -9 "$p"; sleep 3; gone "$p" "force quit"; back "force quit"; }
+dot_on "abort" && { p="$(pid)"; kill -ABRT "$p"; sleep 5; gone "$p" "abort"; back "abort"; }
+start dot "$HOOKS"
+if [ "$(state)" = "visible=0 dot=1" ]; then
+  p="$(pid)"; touch /tmp/mc-test-crash; sleep 5; gone "$p" "bad memory write"; back "bad memory write"
+else say "FAIL bad memory write: red dot was not on first ($(state))"; fi
 if dot_on "freeze"; then
   p="$(pid)"; kill -STOP "$p"; sleep 6
-  if kill -0 "$p" 2>/dev/null; then say "FAIL freeze: the watcher did not close the frozen app"; fi
+  gone "$p" "freeze"
   back "freeze"; killall osascript 2>/dev/null
 fi
 dot_on "watcher killed" && { pkill -9 -f 'MacOS/monkey-cursor --watch'; sleep 3; back "watcher killed"; }
 for key in option command; do
-  dot_on "shortcut $key" && { "$P" hotkey $key; sleep 3; back "shortcut $key"; }
+  dot_on "shortcut $key" && { p="$(pid)"; "$P" hotkey $key; sleep 3; gone "$p" "shortcut $key"; back "shortcut $key"; }
 done
-menu() {  # <item>: click it in Punch's menu bar menu; needs the runner to allow UI scripting
-  osascript -e "tell application \"System Events\" to tell (first process whose unix id is $(pid))
-    click menu bar item 1 of menu bar 2
-    delay 1
-    click menu item \"$1\" of menu 1 of menu bar item 1 of menu bar 2
-  end tell" >/dev/null 2>>"$OUT/menu-errors.txt" & m=$!
-  ( sleep 15; kill $m 2>/dev/null ) & wait $m
-}
-for item in Pause Quit; do
-  if dot_on "menu $item"; then
-    if menu $item; then sleep 3; back "menu $item"; else say "NOT VERIFIED menu $item: the runner would not click the menu"; fi
-  fi
+start dot "$HOOKS" hide-fails
+if grep -q "red dot off until restart: the normal pointer could not be hidden" "$LOG"; then back "simulated hide failure"
+else say "FAIL simulated hide failure: not in the log ($(state))"; fi
+# the menu: click Punch's face in the menu bar, then walk down with the arrow keys
+for item in Pause:1 Quit:3; do
+  name="${item%:*}"
+  dot_on "menu $name" || continue
+  if "$P" menu "$(pid)" ${item#*:} "$OUT/menu-$name.png"; then
+    sleep 3
+    if { [ "$name" = Pause ] && tail -5 "$LOG" | grep -q paused; } || { [ "$name" = Quit ] && [ "$(count)" = 0 ]; }; then back "menu $name"
+    else say "NOT VERIFIED menu $name: the menu did not take the keys"; fi
+  else say "NOT VERIFIED menu $name: no menu bar item found"; fi
 done
 
-# ---- one copy, and the settings window ----
+# ---- clicks, scroll, volume (pictures for a person to judge) ----
+open -a Finder; start dot
+for b in left right middle; do
+  "$P" move -100 -50; sleep 3; "$P" click $b; sleep 0.12; screencapture -x "$OUT/click-$b.png"; sleep 1; "$P" key 53
+done
+for way in up:3 down:-3; do
+  "$P" move 0 0; sleep 3; "$P" scroll ${way#*:}; screencapture -x "$OUT/scroll-${way%:*}.png"; sleep 3
+done
+vol() { osascript -e "set volume $1"; sleep 2; }
+vol "output volume 40"; vol "output muted false"; before="$(grep -c 'volume reaction' "$LOG")"
+vol "output volume 70"; screencapture -x "$OUT/volume-up.png"; sleep 3
+vol "output volume 30"; sleep 3; vol "output muted true"; screencapture -x "$OUT/volume-mute.png"; vol "output muted false"
+got="$(grep 'volume reaction' "$LOG" | tail -n +$((before + 1)) | sed 's/.*reaction //' | tr '\n' ' ')"
+if [ "$got" = "1 -1 0 " ]; then say "PASS volume up, down, mute reached Punch: $got"
+elif grep -q "volume not readable" "$LOG"; then say "NOT VERIFIED volume: the runner has no readable sound output"
+else say "FAIL volume reactions: '$got'"; fi
+
+# ---- screen edges and corners ----
+for at in "1 1" "512 1" "1022 1" "1 384" "1022 384" "1 766" "512 766" "1022 766"; do
+  "$P" moveto $at; sleep 1.5
+  s="$(state)"; d="$("$P" punch "$(pid)")" && [ "$s" = "visible=0 dot=1" ] && say "PASS edge $at: $s $d" || say "FAIL edge $at: $s $d"
+  screencapture -x "$OUT/edge-$(echo "$at" | tr ' ' '_').png"
+done
+
+# ---- one copy, and every setting, by clicking the real window ----
 start dot; open -n "$APP"; sleep 8
 if [ "$(count)" = 1 ]; then say "PASS a second copy leaves one running"; else say "FAIL second copy: $(count)"; fi
 cleanup; sleep 2; choose dot; "$P" move 0 0; open "$APP" --args --settings; sleep 10
 screencapture -x "$OUT/settings.png"
 say "INFO with the settings window open: $(state)"
+set -- $("$P" window "Monkey Cursor"); SX="${1:-0}"; SY="${2:-0}"
+press() { "$P" moveto $((SX + $1)) $((SY + $2)); sleep 0.5; "$P" click left; sleep 1.5; }
+setting() {  # <name> <x> <y> <expected line in settings.txt>
+  press $2 $3; screencapture -x "$OUT/setting-$1.png"
+  if grep -qx "$4" "$SETTINGS"; then say "PASS setting $1: $4"; else say "FAIL setting $1: wanted $4, file has: $(tr '\n' ' ' < "$SETTINGS")"; fi
+}
+setting normal-pointer 86 480 pointer=normal
+if [ "$(state)" = "visible=1 dot=0" ]; then say "PASS normal pointer applies at once"; else say "FAIL normal pointer live: $(state)"; fi
+setting red-dot 86 422 pointer=dot
+if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS red dot applies at once"; else say "FAIL red dot live: $(state)"; fi
+setting small 201 451 size=small
+setting large 316 451 size=large
+setting medium 258 451 size=medium
+setting hug-off 411 451 walk.hug=false
+setting drag-off 516 451 walk.drag=false
+setting hug-on 411 451 walk.hug=true
+setting drag-on 516 451 walk.drag=true
+setting carry-off 621 451 walk.carry=false
+setting carry-on 621 451 walk.carry=true
+setting volume-off 769 464 volume=false
+setting volume-on 769 464 volume=true
+press 790 22
+setting dark 692 285 theme=dark
+setting light 539 285 theme=light
+press 759 180; press 833 22
+if "$P" window "Monkey Cursor" | grep -q " 864 "; then say "FAIL settings close button"; else say "PASS settings close button"; fi
+
 cleanup; sleep 2
 if [ "$(count)$(watchers)" = 00 ]; then say "PASS nothing left running"; else say "FAIL processes left"; fi
 cp "$LOG" "$OUT/MonkeyCursor.log" 2>/dev/null || say "FAIL no log file"
-rm -f "$P" "$OUT/full.png" "$OUT/still.png"
+rm -rf "$P" "$OUT/full.png" "$OUT/still.png" "$OUT/hooks"
 ! grep -q "^FAIL" "$RESULT"
