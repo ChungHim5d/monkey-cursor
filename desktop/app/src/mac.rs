@@ -913,7 +913,7 @@ mod tests {
         assert!(Settings::DEFAULT.in_captures && Settings::DEFAULT.update_auto);
         assert!(Settings::from_file("").in_captures && Settings::from_file("").update_auto);
         assert!(!Settings::from_file("show.captures=0\nupdate.auto=0\n").in_captures);
-        assert!(!Settings::from_file("show.captures=0").update_auto);
+        assert!(Settings::from_file("show.captures=0").update_auto); // only captures changes
         let mut s = Settings::DEFAULT;
         s.set("show.captures", "false");
         s.set("update.auto", "false");
