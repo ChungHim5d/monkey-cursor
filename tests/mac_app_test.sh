@@ -304,7 +304,7 @@ set -- $("$P" window "Monkey Cursor"); BX="${1:-0}"; BY="${2:-0}"
 if [ "${3:-0}" = 640 ]; then say "PASS captures: Punch overlay back on screen after settings closes"; else say "FAIL captures: Punch overlay after close ($("$P" window "Monkey Cursor"))"; fi
 screencapture -x "$OUT/cap-on-punch.png"
 n=$("$P" orange "$OUT/cap-on-punch.png" $BX $BY 640 560)
-if [ "$n" -gt 300 ]; then say "PASS capture ON: Punch in screenshot (orange_pixels=$n)"; else say "FAIL capture ON: Punch missing from screenshot (orange_pixels=$n)"; fi
+if [ "$n" -gt 500 ]; then say "PASS capture ON: Punch in screenshot (orange_pixels=$n)"; else say "FAIL capture ON: Punch missing from screenshot (orange_pixels=$n)"; fi
 # 2) startup with the switch OFF: overlay and red dot both left out, both still on screen
 cleanup; sleep 2; mkdir -p "$(dirname "$SETTINGS")"; printf 'pointer=dot\nshow.captures=false\n' > "$SETTINGS"; "$P" move $PX $PY; open "$APP"; sleep 7
 "$P" moveto $PX $PY; sleep 1
@@ -313,7 +313,7 @@ if [ "$s" = "visible=0 dot=1" ] && [ "${3:-0}" = 640 ]; then say "PASS capture O
 screencapture -x "$OUT/cap-off-punch.png"
 if "$P" centre "$OUT/cap-off-punch.png" >/dev/null; then say "FAIL capture OFF start: red dot still in screenshot"; else say "PASS capture OFF start: red dot left out of screenshot"; fi
 n=$("$P" orange "$OUT/cap-off-punch.png" $BX $BY 640 560)
-if [ "$n" -le 5 ]; then say "PASS capture OFF start: Punch left out of screenshot (orange_pixels=$n)"; else say "FAIL capture OFF start: Punch still in screenshot (orange_pixels=$n)"; fi
+if [ "$n" -le 100 ]; then say "PASS capture OFF start: Punch left out of screenshot (orange_pixels=$n; a few Dock pixels can fall in the window box)"; else say "FAIL capture OFF start: Punch still in screenshot (orange_pixels=$n)"; fi
 # 3) copied cursor (I-beam) over white text: OFF leaves it out, ON includes it
 open -a TextEdit "$OUT/captures.rtf"; sleep 6
 set -- $("$P" window TextEdit); TX=$(( ${1:-300} + ${3:-400} * 3 / 4 )); TY=$(( ${2:-200} + ${4:-300} / 2 ))
