@@ -1816,7 +1816,7 @@ mod tests {
     #[test]
     fn version_and_update_status_fields() {
         let j = settings_json(&Settings::DEFAULT);
-        assert!(j.contains("\"version\":\"1.2.16\""), "{j}");
+        assert!(j.contains("\"version\":\"1.2.17\""), "{j}");
         assert!(j.contains("\"update.auto\":true"), "{j}");
         assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);
