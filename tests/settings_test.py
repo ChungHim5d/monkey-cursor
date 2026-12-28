@@ -19,6 +19,7 @@ log = dt.log
 user32 = dt.user32
 set_cursor = dt.set_cursor
 SETTINGS_TITLE = "Monkey Cursor settings"
+SETTINGS_ZOOM = 0.9  # the settings window is 864x576 at 0.9 zoom: 960x640 CSS pixels
 
 user32.GetClientRect.argtypes = [wt.HWND, ctypes.c_void_p]
 user32.ClientToScreen.argtypes = [wt.HWND, ctypes.c_void_p]
@@ -116,8 +117,9 @@ def client_rect(hwnd):
     user32.GetClientRect(hwnd, ctypes.byref(rc))
     pt = wt.POINT(0, 0)
     user32.ClientToScreen(hwnd, ctypes.byref(pt))
-    dpr = user32.GetDpiForWindow(hwnd) / 96.0
-    return pt.x, pt.y, rc.right, rc.bottom, dpr
+    # CSS pixels to screen pixels: Windows DPI scale times the page zoom (0.9)
+    scale = user32.GetDpiForWindow(hwnd) / 96.0 * SETTINGS_ZOOM
+    return pt.x, pt.y, rc.right, rc.bottom, scale
 
 
 def control_point(hwnd, key, dx=0, dy=0):
@@ -244,12 +246,12 @@ def check_window():
 
 
 def check_short():
-    log("== small screen (MC_MAX_HEIGHT=400): 16:9 kept, layout scrolls instead of clipping, Volume reachable, X stays put ==")
+    log("== small screen (MC_MAX_HEIGHT=400): 3:2 kept, layout scrolls instead of clipping, Volume reachable, X stays put ==")
     from playwright.sync_api import sync_playwright
     stop_playwright()
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        pg = b.new_page(viewport={"width": 711, "height": 400})
+        pg = b.new_page(viewport={"width": 667, "height": 444})
         pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
         pg.wait_for_timeout(150)
         scrolls = pg.evaluate("(() => { const m = document.querySelector('main'); return m.scrollHeight > m.clientHeight; })()")
@@ -269,10 +271,11 @@ def check_short():
         hwnd, _, _ = open_settings_from_tray(p)
         time.sleep(0.6)
         x, y, w, h, dpr = client_rect(hwnd)
-        lw, lh = w / dpr, h / dpr
-        good = abs(lh - 400) <= 1.5 and abs(lw - 400 * 16 / 9) <= 1.5 and scrolls and vol is not None and 0 <= vol["y"] and vol["y"] + vol["height"] <= 400 and x_btn["y"] >= 0 and x_btn["y"] + x_btn["height"] <= 400
+        os_dpr = user32.GetDpiForWindow(hwnd) / 96.0
+        lw, lh = w / os_dpr, h / os_dpr
+        good = abs(lh - 400) <= 1.5 and abs(lw - 600) <= 2 and scrolls and vol is not None and 0 <= vol["y"] and vol["y"] + vol["height"] <= 445 and x_btn["y"] >= 0 and x_btn["y"] + x_btn["height"] <= 445
         ok = ok and good
-        log(("PASS" if good else "FAIL") + f" window client={w}x{h} physical at dpr {dpr} -> {lw:.0f}x{lh:.0f} logical (16:9 kept); page scrolls={scrolls}; scrolled Volume in view={vol and round(vol['y'])}..{vol and round(vol['y'] + vol['height'])}; header X still in view={x_after == x_btn}")
+        log(("PASS" if good else "FAIL") + f" window client={w}x{h} physical at dpr {dpr} -> {lw:.0f}x{lh:.0f} logical (3:2 kept); page scrolls={scrolls}; scrolled Volume in view={vol and round(vol['y'])}..{vol and round(vol['y'] + vol['height'])}; header X still in view={x_after == x_btn}")
         shot_window(hwnd).save(ROOT / "reports" / "settings-short-top.png")
         dt.set_cursor(x + w // 2, y + h // 2)
         time.sleep(0.3)

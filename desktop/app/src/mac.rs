@@ -1119,7 +1119,7 @@ mod tests {
 
     #[test]
     fn version_and_update_comparison() {
-        assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), Some("1.3.0".into()));
+        assert_eq!(newer_release("{\"tag_name\": \"v1.4.0\"}"), Some("1.4.0".into()));
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.9\"}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.1.0\"}"), None);
         assert_eq!(newer_release("{}"), None);
