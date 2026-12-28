@@ -53,6 +53,8 @@ case "moveto":  // absolute
     let p = CGPoint(x: Double(a[1])!, y: Double(a[2])!)
     CGWarpMouseCursorPosition(p); mouse(p); usleep(200_000)
 case "screen":  // size of the main display
+case "lowpower":  // what macOS reports as Low Power Mode, the signal the app reads
+    print(ProcessInfo.processInfo.isLowPowerModeEnabled ? "1" : "0")
     print("\(Int(screen.width)) \(Int(screen.height))")
 case "wiggle":
     for i in 0..<Int(Double(a[1])! * 60) {

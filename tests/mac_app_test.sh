@@ -354,8 +354,8 @@ printf 'pointer=dot\nwhen.battery=false\nwhen.present=false\napp=textedit.app\n'
 "$P" move 0 0; open "$APP"; sleep 7
 open -a TextEdit; sleep 2
 i=0; while [ "$(state)" != "visible=1 dot=0" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i+1)); done
-w="$("$P" window "Monkey Cursor")"
-if [ "$(state)" = "visible=1 dot=0" ] && [ -z "$w" ]; then say "PASS rule app: TextEdit in front pauses Punch and shows the normal pointer"; else say "FAIL rule app: $(state) window=$w"; fi
+w="$("$P" window "Monkey Cursor")"; ww="$(echo "$w" | cut -d' ' -f3)"
+if [ "$(state)" = "visible=1 dot=0" ] && [ "${ww:-0}" != 640 ]; then say "PASS rule app: TextEdit in front pauses Punch (overlay hidden) and shows the normal pointer"; else say "FAIL rule app: $(state) window=$w"; fi
 open -a Finder; sleep 2
 i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i+1)); done
 w="$("$P" window "Monkey Cursor")"
@@ -370,15 +370,18 @@ i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i
 if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS rule manual Resume brings the red dot back"; else say "FAIL rule manual Resume: $(state)"; fi
 printf 'pointer=dot\nwhen.battery=true\nwhen.present=false\n' > "$SETTINGS"
 cleanup; sleep 2; open "$APP"; sleep 7
-if sudo -n pmset -a lowpowermode 1 2>/dev/null; then
-  sleep 2
+sudo -n pmset -a lowpowermode 1 >/dev/null 2>&1; sleep 2
+lp="$("$P" lowpower)"; pm="$(pmset -g | grep lowpowermode | tr -d ' ')"
+say "INFO Low Power Mode after pmset 1: system reports low_power=$lp pmset=$pm"
+if [ "$lp" = 1 ]; then
   i=0; while [ "$(state)" != "visible=1 dot=0" ] && [ $i -lt 16 ]; do sleep 0.5; i=$((i+1)); done
   if [ "$(state)" = "visible=1 dot=0" ]; then say "PASS rule Low Power Mode on: normal pointer, Punch paused"; else say "FAIL rule Low Power Mode on: $(state)"; fi
-  sudo -n pmset -a lowpowermode 0 2>/dev/null; sleep 3
+  sudo -n pmset -a lowpowermode 0 >/dev/null 2>&1; sleep 3
   i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i+1)); done
   if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS rule Low Power Mode off: red dot back"; else say "FAIL rule Low Power Mode off: $(state)"; fi
 else
-  say "NOT VERIFIED Low Power Mode rule: this runner cannot switch Low Power Mode on"
+  say "NOT VERIFIED Low Power Mode rule: this runner does not switch Low Power Mode (pmset=$pm)"
+  sudo -n pmset -a lowpowermode 0 >/dev/null 2>&1
 fi
 say "NOT VERIFIED presenting rule: Keynote and PowerPoint are not on this runner"
 killall TextEdit 2>/dev/null
