@@ -253,10 +253,6 @@ setting carry-off 621 451 walk.carry=false
 setting carry-on 621 451 walk.carry=true
 setting volume-off 815 434 volume=false
 setting volume-on 815 434 volume=true
-setting captures-off 560 325 show.captures=false
-setting captures-on 560 325 show.captures=true
-setting update-auto-off 560 464 update.auto=false
-setting update-auto-on 560 464 update.auto=true
 AGENT="$HOME/Library/LaunchAgents/com.monkeycursor.app.plist"
 press 816 477
 if [ -f "$AGENT" ] && plutil -lint "$AGENT" >/dev/null 2>&1; then say "PASS setting start-on: Login Item plist written"; else say "FAIL setting start-on: no valid Login Item plist"; fi
@@ -265,6 +261,10 @@ if [ ! -f "$AGENT" ]; then say "PASS setting start-off: Login Item plist removed
 press 790 22
 setting dark 695 206 theme=dark
 setting light 538 206 theme=light
+setting captures-off 560 325 show.captures=false
+setting captures-on 560 325 show.captures=true
+setting update-auto-off 560 464 update.auto=false
+setting update-auto-on 560 464 update.auto=true
 "$P" key 53; sleep 1; press 833 22
 if "$P" window "Monkey Cursor" | grep -q " 864 "; then say "FAIL settings close button"; else say "PASS settings close button"; fi
 fi
