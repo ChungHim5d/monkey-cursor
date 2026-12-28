@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>Download for Windows</b></a>
+  <a href="../../releases/latest"><b>Download for Windows</b></a> &nbsp;·&nbsp; <a href="../../releases/latest"><b>Download for Mac</b></a>
 </p>
 
 <p align="center">
@@ -53,6 +53,8 @@ I made Monkey Cursor for fun and to learn. The code and drawings here are my pro
 
 ## Install
 
+### Windows
+
 1. Download `Monkey-Cursor-Setup-1.3.0.exe` from the [latest release](../../releases/latest).
 2. Run it. It installs for your account only, with no administrator prompt.
 3. Press **Start** in the welcome window.
@@ -62,6 +64,12 @@ I made Monkey Cursor for fun and to learn. The code and drawings here are my pro
 **Requirements:** Windows 11 and the Microsoft WebView2 runtime, which Windows 11 already includes. Windows 10 has not been tested.
 
 **To uninstall:** Windows Settings → Apps → Installed apps → Monkey Cursor → Uninstall. Your normal pointer comes back.
+
+### Mac
+
+1. Download `Monkey-Cursor-1.3.0-universal.dmg` from the [latest release](../../releases/latest). It covers both Intel and Apple-chip Macs.
+2. Open the DMG and drag **Monkey Cursor** to Applications.
+3. This build is not notarized by Apple. The first time you open it, macOS blocks it; go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ## Use
 
