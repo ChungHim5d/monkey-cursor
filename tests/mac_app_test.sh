@@ -279,7 +279,7 @@ say "INFO capture method tested: screencapture -x to a file; recordings and the 
 say "INFO capture tool: $(sw_vers -productVersion)"
 cleanup; sleep 2; printf '%s\n' '{\rtf1\ansi\fs48 plain text plain text plain text\par plain text plain text plain text\par}' > "$OUT/captures.rtf"
 # 1) fresh start with Settings open: default shows the red dot; the overlay waits behind the settings window
-rm -f "$SETTINGS"; "$P" move 0 0; open "$APP" --args --settings; sleep 10
+choose dot; "$P" move 0 0; open "$APP" --args --settings; sleep 10
 set -- $("$P" window "Monkey Cursor"); SX="${1:-0}"; SY="${2:-0}"
 if [ "${3:-0}" = 864 ]; then say "PASS captures: settings open, Punch overlay off it"; else say "FAIL captures: settings window not found ($("$P" window "Monkey Cursor"))"; fi
 press() { "$P" moveto $((SX + $1)) $((SY + $2)); sleep 0.5; "$P" click left; sleep 1.5; }
@@ -288,7 +288,8 @@ set -- $("$P" screen); PX=$((SX / 2)); PY=$((${2:-1080} / 2))
 if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS capture ON start: red dot on screen: $(state)"; else say "FAIL capture ON start: $(state)"; fi
 screencapture -x "$OUT/cap-on-dot.png"
 if d=$("$P" centre "$OUT/cap-on-dot.png"); then say "PASS capture ON: red dot in screenshot: $d"; else say "FAIL capture ON: red dot missing: $d"; fi
-# toggle OFF: excluded at once, still on screen
+# open the settings sheet, toggle OFF: excluded at once, still on screen
+press 790 22
 press 560 325; "$P" moveto $PX $PY; sleep 1
 screencapture -x "$OUT/cap-off-toggle.png"
 if "$P" centre "$OUT/cap-off-toggle.png" >/dev/null; then say "FAIL capture OFF toggle: red dot still in screenshot"; else say "PASS capture OFF toggle: red dot left out of screenshot"; fi
@@ -298,14 +299,14 @@ press 560 325; "$P" moveto $PX $PY; sleep 1
 screencapture -x "$OUT/cap-on-toggle.png"
 if d=$("$P" centre "$OUT/cap-on-toggle.png"); then say "PASS capture ON toggle: red dot back in screenshot: $d"; else say "FAIL capture ON toggle: red dot missing: $d"; fi
 # close Settings: Punch returns on screen and ON puts him back in the capture
-press 833 22; sleep 2; "$P" moveto $PX $PY; sleep 1
+"$P" key 53; sleep 1; press 833 22; sleep 2; "$P" moveto $PX $PY; sleep 1
 set -- $("$P" window "Monkey Cursor"); BX="${1:-0}"; BY="${2:-0}"
 if [ "${3:-0}" = 640 ]; then say "PASS captures: Punch overlay back on screen after settings closes"; else say "FAIL captures: Punch overlay after close ($("$P" window "Monkey Cursor"))"; fi
 screencapture -x "$OUT/cap-on-punch.png"
 n=$("$P" orange "$OUT/cap-on-punch.png" $BX $BY 640 560)
 if [ "$n" -gt 300 ]; then say "PASS capture ON: Punch in screenshot (orange_pixels=$n)"; else say "FAIL capture ON: Punch missing from screenshot (orange_pixels=$n)"; fi
 # 2) startup with the switch OFF: overlay and red dot both left out, both still on screen
-cleanup; sleep 2; printf 'pointer=dot\nshow.captures=false\n' > "$SETTINGS"; "$P" move $PX $PY; open "$APP"; sleep 7
+cleanup; sleep 2; mkdir -p "$(dirname "$SETTINGS")"; printf 'pointer=dot\nshow.captures=false\n' > "$SETTINGS"; "$P" move $PX $PY; open "$APP"; sleep 7
 "$P" moveto $PX $PY; sleep 1
 s="$(state)"; set -- $("$P" window "Monkey Cursor"); BX="${1:-0}"; BY="${2:-0}"
 if [ "$s" = "visible=0 dot=1" ] && [ "${3:-0}" = 640 ]; then say "PASS capture OFF start: overlay and red dot window on screen"; else say "FAIL capture OFF start: $s window=$("$P" window "Monkey Cursor")"; fi
@@ -322,14 +323,14 @@ screencapture -x "$OUT/cap-off-copy.png"
 d=$("$P" dark "$OUT/cap-off-copy.png" $((TX - 16)) $((TY - 16)) 32 32)
 if [ "$d" -eq 0 ]; then say "PASS capture OFF: copied I-beam left out of screenshot (dark_pixels=$d)"; else say "FAIL capture OFF: copied I-beam still in screenshot (dark_pixels=$d)"; fi
 # same copied cursor with the switch ON at startup
-cleanup; sleep 2; printf 'pointer=dot\n' > "$SETTINGS"; "$P" moveto $TX $TY; open "$APP"; sleep 7
-"$P" moveto $TX $TY; sleep 1
+cleanup; sleep 2; mkdir -p "$(dirname "$SETTINGS")"; printf 'pointer=dot\n' > "$SETTINGS"; "$P" moveto $TX $TY; open "$APP"; sleep 7
+open -a TextEdit; sleep 1; "$P" moveto $TX $TY; sleep 1
 if tail -5 "$LOG" | grep -q "pointer drawn: Copy"; then say "PASS copied cursor ON: I-beam shown"; else say "FAIL copied cursor ON: no copied cursor in log"; fi
 screencapture -x "$OUT/cap-on-copy.png"
 d=$("$P" dark "$OUT/cap-on-copy.png" $((TX - 16)) $((TY - 16)) 32 32)
 if [ "$d" -gt 0 ]; then say "PASS capture ON: copied I-beam in screenshot (dark_pixels=$d)"; else say "FAIL capture ON: copied I-beam missing from screenshot (dark_pixels=$d)"; fi
 # 4) a pointer window made again after a fallback keeps the OFF setting (test build hook)
-cleanup; sleep 2; printf 'pointer=dot\nshow.captures=false\n' > "$SETTINGS"; "$P" move $PX $PY; open "$HOOKS"; sleep 7
+cleanup; sleep 2; mkdir -p "$(dirname "$SETTINGS")"; printf 'pointer=dot\nshow.captures=false\n' > "$SETTINGS"; "$P" move $PX $PY; open "$HOOKS"; sleep 7
 if [ "$(state)" = "visible=0 dot=1" ]; then touch /tmp/mc-test-hide-fails; sleep 1.5; fi
 if [ "$(state)" = "visible=1 dot=0" ]; then rm -f /tmp/mc-test-hide-fails; else say "FAIL recreate: normal pointer did not take over ($(state))"; rm -f /tmp/mc-test-hide-fails; fi
 i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i + 1)); done
@@ -337,7 +338,7 @@ i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i
 screencapture -x "$OUT/cap-off-recreated.png"
 if [ "$(state)" = "visible=0 dot=1" ] && ! "$P" centre "$OUT/cap-off-recreated.png" >/dev/null 2>&1; then say "PASS capture OFF: recreated pointer window also left out of screenshot"; else say "FAIL capture OFF recreate: $(state) $("$P" centre "$OUT/cap-off-recreated.png" 2>&1)"; fi
 # and switching that recreated window to a copied cursor keeps it out
-"$P" moveto $TX $TY; sleep 1
+open -a TextEdit; sleep 1; "$P" moveto $TX $TY; sleep 1
 screencapture -x "$OUT/cap-off-recreated-copy.png"
 d=$("$P" dark "$OUT/cap-off-recreated-copy.png" $((TX - 16)) $((TY - 16)) 32 32)
 if [ "$d" -eq 0 ] && tail -5 "$LOG" | grep -q "pointer drawn: Copy"; then say "PASS capture OFF: copied cursor in the recreated window also left out (dark_pixels=$d)"; else say "FAIL capture OFF recreated copy: dark_pixels=$d log=$(tail -2 "$LOG" | tr '\n' ' ')"; fi

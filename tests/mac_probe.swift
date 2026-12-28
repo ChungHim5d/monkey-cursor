@@ -114,7 +114,7 @@ case "orange", "dark":  // <png> <x> <y> <w> <h>: count orange (dot/toy) or dark
             let (r, g, b) = (c.redComponent, c.greenComponent, c.blueComponent)
             if dark {
                 if r < 0.35 && g < 0.35 && b < 0.35 { n += 1 }
-            } else if r > 0.6 && g > 0.2 && g < 0.5 && b < 0.25 {
+            } else if r > 0.65 && g > 0.15 && g < 0.62 && b < 0.35 && r - b > 0.3 && g - b > 0.05 {
                 n += 1
             }
         }
