@@ -10,7 +10,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 release = ROOT / "desktop/target/release"
 files = [pathlib.Path(a) for a in sys.argv[1:]] or [release / "monkey-cursor.exe", release / "mc-watch.exe"]
-needles = {getpass.getuser(), str(pathlib.Path.home()), str(ROOT), ROOT.parent.name, ".rustup\\toolchains"}
+needles = {getpass.getuser(), str(pathlib.Path.home()), str(ROOT), str(ROOT.parent), ".rustup\\toolchains"}
 bad = 0
 for f in files:
     data = f.read_bytes().lower().replace(b"/", b"\\")

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monkey Cursor update</title>
+<style>
+  /* the approved colours and lettering from docs/app-design-v2.html */
+  :root{color-scheme:light;--bg:#fff;--card:#fff;--ink:#2f3b25;--soft:#5b6a4e;--pick:#bd5210;--line:#dfe6d9;--bar:#f1f5ed;--off:#6b7464;--on:#4a7430;--tint:#fdeee2}
+  :root[data-theme=dark]{color-scheme:dark;--bg:#262b22;--card:#262b22;--ink:#eef5e8;--soft:#b4c2a7;--pick:#f29a45;--line:#3d4537;--bar:#1c201a;--off:#8b9683;--on:#93c466;--tint:#3b2e20}
+  @media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#262b22;--card:#262b22;--ink:#eef5e8;--soft:#b4c2a7;--pick:#f29a45;--line:#3d4537;--bar:#1c201a;--off:#8b9683;--on:#93c466;--tint:#3b2e20}}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden}
+  body{display:flex;flex-direction:column;background:var(--card);color:var(--ink);font:600 15px/20px ui-rounded,system-ui,sans-serif;letter-spacing:.02em;-webkit-text-stroke:.35px;stroke-linejoin:round;cursor:default}
+  svg{display:block;flex:none}
+  .title{flex:none;display:flex;align-items:center;gap:10px;height:48px;padding:0 8px 0 16px;border-bottom:1px solid var(--line);font-size:15px;cursor:default;user-select:none}
+  .title b{flex:1;font-weight:600}
+  .icon{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;border:0;background:none;color:inherit;cursor:pointer;padding:0}
+  .icon:hover{background:var(--bar)}
+  :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+  .notice{flex:1;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:18px 26px 24px}
+  h2{margin:0;font:600 23px/30px ui-rounded,system-ui,sans-serif;color:var(--pick);letter-spacing:.05em;-webkit-text-stroke:1.9px;stroke-linejoin:round}
+  h2 span{display:inline-block;transform:rotate(-3deg)}
+  .actions{display:flex;gap:12px;justify-content:flex-end}
+  .pill{border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--pick);padding:8px 18px;font:600 15px/20px ui-rounded,system-ui,sans-serif;letter-spacing:.02em;cursor:pointer}
+  .pill:hover{border-color:var(--off)}
+  .pill.primary{border-color:var(--pick);background:var(--tint)}
+  @media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation:none!important}}
+  @media (forced-colors:active){.pill{border:2px solid ButtonText}}
+</style>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="face-small">
+      <path fill="#f2c3a2" d="M8 6.4C8.6 4.6 12.8 4 12.8 8 12.8 11.8 10.8 13.4 8 13.4S3.2 11.8 3.2 8C3.2 4 7.4 4.6 8 6.4Z"/>
+      <g fill="#1f120b"><rect x="5" y="7" width="2" height="3" rx=".6"/><rect x="9" y="7" width="2" height="3" rx=".6"/></g>
+      <path fill="none" stroke="#1f120b" stroke-linecap="round" stroke-width=".9" d="M6 11.2Q8 12.8 10 11.2"/>
+    </g>
+    <g id="head-small">
+      <g fill="#83786c"><circle cx="1.9" cy="7" r="1.9"/><circle cx="14.1" cy="7" r="1.9"/></g>
+      <g fill="#f2c3a2"><circle cx="1.7" cy="7" r=".9"/><circle cx="14.3" cy="7" r=".9"/></g>
+      <circle fill="#83786c" cx="8" cy="8" r="6.4"/>
+      <use href="#face-small"/>
+    </g>
+  </defs>
+  <symbol id="a-small" viewBox="0 0 16 16"><use href="#head-small"/></symbol>
+</svg>
+<section class="app update" aria-label="Monkey Cursor update">
+  <div class="title"><svg width="16" height="16" aria-hidden="true"><use href="#a-small"/></svg><b>Monkey Cursor update</b><button class="icon close" id="later-x" type="button" aria-label="Later"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m3 3 12 12M15 3 3 15"/></svg></button></div>
+  <div class="notice">
+    <h2 id="news"><span id="news-text"></span></h2>
+    <div class="actions"><button class="pill" id="later" type="button">Later</button><button class="pill primary" id="download" type="button">Download</button></div>
+  </div>
+</section>
+<script>
+(() => {
+  const theme = window.__mcTheme;
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  window.__mcSetTheme = t => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; };
+  const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+  const v = window.__mcUpdate;
+  if (v) document.querySelector('#news-text').textContent = 'Monkey Cursor ' + v + ' is available';
+  const later = () => invoke && invoke('settings_close');
+  document.querySelector('#later').addEventListener('click', later);
+  document.querySelector('#later-x').addEventListener('click', later);
+  document.querySelector('#download').addEventListener('click', () => { if (invoke) invoke('open_release_page').finally(later); });
+  document.querySelector('.title').addEventListener('mousedown', e => { if (e.target.closest('button')) return; if (e.button === 0 && invoke) invoke('settings_drag'); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') later(); });
+  document.querySelector('#later').focus();   // Esc or Enter on Later does nothing but close
+})();
+</script>
+</html>

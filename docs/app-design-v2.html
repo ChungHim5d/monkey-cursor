@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monkey Cursor: main screen and settings</title>
+<style>
+  /* the approved colours, letters and apple switches from docs/app-design.html */
+  :root{color-scheme:light;--bg:#fff;--glow:#f1f5ed;--floor:#e8f0e1;--card:#fff;--ink:#2f3b25;--soft:#5b6a4e;--pick:#bd5210;--line:#dfe6d9;--off:#6b7464;--on:#4a7430;--on-text:#fff;--tint:#fdeee2;--sheet:#fff}
+  :root[data-theme=dark]{color-scheme:dark;--bg:#262b22;--glow:#30372b;--floor:#1f241b;--card:#262b22;--ink:#eef5e8;--soft:#b4c2a7;--pick:#f29a45;--line:#3d4537;--off:#8b9683;--on:#93c466;--on-text:#262b22;--tint:#3b2e20;--sheet:#262b22}
+  :root{--apple:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.2C9.5 5.6 2.6 6.4 2.6 13.2 2.6 18.6 6.2 22.6 9 22.6 10.4 22.6 11 22 12 22S13.6 22.6 15 22.6C17.8 22.6 21.4 18.6 21.4 13.2 21.4 6.4 14.5 5.6 12 8.2Z' fill='%23d93a2b'/%3E%3Cpath d='M12 8.5Q11.8 5 10.4 2.8' fill='none' stroke='%236b4423' stroke-width='2' stroke-linecap='round'/%3E%3Cpath d='M12.6 5.6Q13.4 1 19 1.4 18.4 6 12.6 5.6Z' fill='%235f9a3c'/%3E%3Cellipse cx='7.2' cy='11.8' rx='1.5' ry='2.3' transform='rotate(25 7.2 11.8)' fill='%23fff' opacity='.75'/%3E%3C/svg%3E")}
+  *{box-sizing:border-box}
+  body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:600 15px/20px ui-rounded,system-ui,sans-serif;letter-spacing:.02em;-webkit-text-stroke:.35px;stroke-linejoin:round}
+  fieldset{border:0;margin:0;padding:0;min-width:0}
+  legend,h2,h3{padding:0;margin:0;font:600 19px/26px ui-rounded,system-ui,sans-serif;color:var(--pick);letter-spacing:.05em;-webkit-text-stroke:1.8px;stroke-linejoin:round}
+  legend{float:left;width:100%;margin-bottom:7px} :is(legend,h2,h3) span{display:inline-block;transform:rotate(-4deg)} :is(legend,h2,h3) span:nth-child(even){transform:rotate(3deg) translateY(-1px)}
+  small,.note{font-size:13px;line-height:18px;font-weight:400;letter-spacing:0;-webkit-text-stroke:0;color:var(--soft)}
+  label,button,summary{cursor:pointer} button{font:inherit;letter-spacing:inherit;color:inherit;border:0;background:none;padding:0}
+  .hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+
+  /* the strip on top is for comparing. It is not part of the app */
+  .review{flex:none;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 40px;padding:7px 16px;background:#171a14;color:#fff;font-size:13px}
+  .review fieldset{display:flex;flex-wrap:wrap;gap:4px 18px} .review label{display:flex;align-items:center;gap:7px} .review input{accent-color:#f29a45;margin:0;width:16px;height:16px} .review :focus-visible{outline-color:#fff} .review output{color:#ffc79b} .review output:empty{display:none}
+
+  main{flex:1;min-height:0;position:relative;overflow:clip;isolation:isolate;display:grid}
+  header{grid-area:head;display:flex;align-items:center;gap:10px;height:56px;padding:0 12px 0 28px;border-bottom:1px solid var(--line);font-size:16px}
+  .corner{margin-left:auto;display:flex;gap:4px} .icon{width:44px;height:44px;border-radius:14px;display:grid;place-items:center} .icon:hover{background:var(--glow)}
+  .tabs{grid-area:tabs;z-index:1;display:flex;gap:24px} .tabs button{min-height:44px;padding:0 6px;color:var(--soft);border-bottom:4px solid transparent} .tabs [aria-current]{color:var(--ink);border-color:var(--pick)} .tabs button:hover{color:var(--ink)}
+  .stage{grid-area:stage;container-type:size;position:relative;min-width:0;min-height:0}
+  .stage::before{content:"";position:absolute;z-index:-1;background:var(--glow);border:3px solid var(--line)}
+  #actor{position:absolute;left:50%;bottom:var(--feet);width:0;height:0;pointer-events:none}
+  #pet{position:absolute;left:-310px;top:-320px;width:640px;height:560px}
+  .tip{position:absolute;left:-56px;top:-94px} .tip svg{position:absolute;overflow:visible}
+  body:has(#p-dot:checked) .tip .arrow,body:has(#p-own:checked) .tip .dot{display:none}
+  .id{grid-area:id} h1{margin:0;height:var(--name)} h1 svg{display:block;height:100%;fill:var(--pick);stroke:var(--pick);stroke-width:9;stroke-linejoin:round;font:600 88px ui-rounded,system-ui,sans-serif;letter-spacing:0;-webkit-text-stroke:0} .id p{margin:2px 0 0;color:var(--soft)}
+
+  /* controls */
+  .group{padding:clamp(8px,1.7vh,15px) 0}
+  .opts{clear:both;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+  .opts label{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:5px 10px;border:3px solid var(--line);border-bottom-width:6px;border-radius:20px;background:var(--card);transition:transform .15s} .opts label:active{transform:translateY(2px)}
+  .opts label:hover{border-color:var(--off)} .opts label:has(:checked){border-color:var(--pick);background:var(--tint)}
+  .opts [type=radio]{appearance:none;position:absolute;inset:-3px -3px -6px;margin:0;border-radius:20px;cursor:pointer}
+  .opts svg{flex:none;overflow:visible} .opts canvas{pointer-events:none;display:block;max-width:100%;object-fit:contain;object-position:bottom}
+  .walk label{flex-direction:column;gap:5px;padding:7px 8px 6px} .walk canvas{height:var(--pic);aspect-ratio:1.5} .walk label>span{display:flex;align-items:center;justify-content:center;gap:9px} .walk label:has(input:not(:checked)) canvas{opacity:.45}
+  .need{display:none;color:var(--ink);font-weight:600} .walk:not(:has(:checked)) .need{display:inline} .walk legend small{margin-left:8px} .walk:not(:has(:checked)) .any{display:none}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:46px;padding:5px 0} .row small{display:block}
+  [role=switch]{appearance:none;flex:none;margin:0;width:66px;height:32px;border-radius:16px;background:var(--off);box-shadow:inset 0 -3px #0003;position:relative;cursor:pointer;transition:background .2s}
+  [role=switch]::before{content:"";position:absolute;left:3px;top:2px;width:26px;height:26px;border-radius:50%;background:#fffaf0 var(--apple) center/20px no-repeat;transform:rotate(-360deg);transition:left .3s cubic-bezier(.3,1.6,.6,1),transform .3s}
+  [role=switch]::after{content:"OFF";position:absolute;right:8px;top:6px;font:800 12px/18px ui-rounded,system-ui,sans-serif;letter-spacing:0;-webkit-text-stroke:0;color:var(--on-text)}
+  [role=switch]:checked{background:var(--on)} [role=switch]:checked::before{left:37px;transform:none} [role=switch]:checked::after{content:"ON";right:auto;left:11px}
+ 
+  .size b{font-weight:600;white-space:nowrap}
+
+  /* Punch on a wide stage, choices on one shelf below */
+  body main{--pic:clamp(54px,10.5vh,88px);--name:clamp(72px,min(12vw,22vh),158px);grid-template:"head tabs" auto "stage stage" 1fr "panel panel" auto/1fr auto}
+  body header{grid-area:1/1/2/-1;border:0} body .tabs{grid-area:1/1/2/-1;justify-self:center;align-self:end}
+  body .stage{--feet:9%;border-bottom:1px solid var(--line);background:linear-gradient(var(--floor),var(--floor)) bottom/100% 24% no-repeat;overflow:clip}
+  body .stage::before{left:50%;bottom:24%;translate:-50%;height:72%;aspect-ratio:1.45;border-radius:999px 999px 0 0;border-bottom:0}
+  body .id{grid-area:stage;align-self:center;justify-self:start;z-index:-1;padding-left:clamp(20px,3.4vw,52px)} body .id p{font-size:17px;padding-left:8px} body h1{height:auto} body h1 svg{height:auto;width:min(25vw,62vh)}
+  body .panel{grid-area:panel;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.14fr) minmax(0,2fr) minmax(0,1.02fr);padding:4px 28px 6px}
+  body .group{padding-inline:clamp(9px,1.3vw,20px)} body .group:first-child{padding-left:0} body .group:nth-child(4){padding-right:0} body .group+.group{border-left:1px solid var(--line)}
+  body .opts{height:calc(var(--pic) + 56px)} body .point .opts{grid-auto-flow:row;grid-auto-rows:minmax(0,1fr)} body .point label{justify-content:flex-start;min-height:44px} body .point svg{width:20px}
+  body .size .opts{gap:6px} body .size label{flex-direction:column;justify-content:flex-end;gap:5px;padding:7px 2px 9px} body .size canvas{height:var(--pic);aspect-ratio:.8} body .size b{font-size:14px}
+  body .walk [role=switch]{zoom:.88}
+  body .more{align-content:center;display:grid;gap:4px}
+
+  /* settings: a sheet over the main screen */
+  dialog{width:min(940px,100vw - 32px);max-height:min(720px,100dvh - 28px);margin:auto;padding:0;border:3px solid var(--line);border-radius:26px;background:var(--sheet);color:var(--ink);overflow:hidden;box-shadow:0 20px 60px #0004} dialog[open]{display:flex;flex-direction:column;animation:rise .28s cubic-bezier(.3,1.4,.6,1)} dialog::backdrop{background:#1c241566}
+  @keyframes rise{from{transform:translateY(18px);opacity:0}}
+  .sheet-top{flex:none;display:flex;align-items:center;padding:10px 12px 8px 26px;border-bottom:1px solid var(--line)} .sheet-top h2{font-size:23px;line-height:30px}
+  .sheet{overflow-y:auto;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:4px 40px;padding:14px 26px 18px} .sheet .row{border-top:1px solid var(--line)} .sheet section>h3+*{margin-top:6px} .sheet section+section{margin-top:16px} .sheet .note{margin:0 0 8px}
+  .themes label{flex-direction:column;gap:5px;padding:8px 6px 7px} .swatch{width:100%;height:52px;border-radius:12px;border:1px solid var(--line);position:relative;overflow:hidden}
+  .swatch::before{content:"";position:absolute;inset:9px 40% 9px 9px;border-radius:9px} .swatch::after{content:"";position:absolute;right:9px;top:13px;width:26px;height:26px;background:var(--apple) center/contain no-repeat}
+  .s-light{background:#fff} .s-light::before{background:#dfe6d9} .s-dark{background:#262b22} .s-dark::before{background:#4b5544}
+  summary{list-style:none} summary::-webkit-details-marker{display:none} summary i{font-style:normal;color:var(--pick);white-space:nowrap} .apps[open] .choose,.apps:not([open]) .ready{display:none}
+  .pickrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px;padding:3px 0 3px 16px} .apps>.note{margin:4px 0 0 16px}
+  .pill{border:2px solid var(--line);border-radius:14px;background:var(--card);color:var(--pick);padding:6px 14px} .pill:hover{border-color:var(--off)} .browse{margin:6px 0 10px 16px}
+  #chosen .add,#others .remove{display:none} .about{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px}
+
+
+  @media (max-height:700px) and (min-width:861px){
+    .sheet-top{padding-block:4px 3px} .sheet{padding-block:8px 10px} .sheet .row{min-height:40px;padding-block:3px} .pickrow{min-height:36px;padding-block:1px} .pill{padding-block:4px} .browse{margin-bottom:6px}
+   
+    header{height:48px} .row{min-height:42px}
+  }
+  @media (max-width:1180px) and (min-width:861px){body .panel{font-size:14px;line-height:18px;letter-spacing:0;padding-inline:18px} body .opts{gap:6px} body .size .opts{gap:4px} body .size b{font-size:13px;-webkit-text-stroke:0} body .group{padding-inline:10px} body .walk label{padding-inline:3px} body .walk label>span{gap:6px}}
+  @media (max-width:860px){
+    body main.main{--name:64px;overflow:hidden auto;grid-template:"head" auto "stage" minmax(300px,48vh) "id" auto "tabs" auto "panel" auto/minmax(0,1fr)!important}
+    body main header{grid-area:head!important} body main .panel.panel{display:block!important;margin:0!important;padding:0 20px 20px!important;overflow:visible!important;font-size:14px} body main .group.group{padding-inline:0!important;border-left:0!important} body main .tabs.tabs{grid-area:tabs!important;justify-self:stretch;margin:0 20px!important;border-bottom:1px solid var(--line)} .walk label>span{flex-direction:column;gap:4px} body main .walk .opts{height:auto!important}
+    body main .id.id{grid-area:id!important;justify-self:center;text-align:center;padding:10px 20px!important} body main h1 svg{margin:auto;width:170px!important} body main .stage.stage{margin-inline:0}
+    .sheet{grid-template-columns:minmax(0,1fr)}
+  }
+  @media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important;animation:none!important}}
+  @media (forced-colors:active){.opts label:has(:checked),.themes label:has(:checked){outline:3px solid Highlight} [role=switch]{appearance:auto} [role=switch]::before,[role=switch]::after{content:none}}
+</style>
+
+<form class="review" aria-label="See it in light or dark">
+  <fieldset><legend class="hide">Theme</legend><label><input type="radio" name="look" value="light" checked>Light</label><label><input type="radio" name="look" value="dark">Dark</label></fieldset><output id="note"></output>
+</form>
+
+<main class="main">
+  <header><svg width="38" height="34" viewBox="-36 -32 72 64" aria-hidden="true">
+    <g fill="#83786c"><circle cx="-27.4" cy="-5.6" r="7.5"/><circle cx="27.4" cy="-5.6" r="7.5"/></g><g fill="#f2c3a2"><circle cx="-27.4" cy="-5.6" r="4.2"/><circle cx="27.4" cy="-5.6" r="4.2"/></g>
+    <path fill="#83786c" stroke="#83786c" stroke-width="3" stroke-linejoin="round" d="M22 0 31 11.5 15 21ZM-22 0-31 11.5-15 21Z"/><circle fill="#83786c" r="28"/>
+    <g transform="translate(0 5) scale(1 .94)"><path fill="#f2c3a2" d="M-2.2-9.7Q0-6.2 2.2-9.7 4.5-13.2 7.9-13.9 11.2-14.6 14-11.8 16.8-9 17.1-4.8 17.4-.6 17.1 3.9 16.8 8.4 14.3 12.3 11.8 16.2 8 17.9 4.2 19.6 0 19.6-4.2 19.6-8 17.9-11.8 16.2-14.3 12.3-16.8 8.4-17.1 3.9-17.4-.6-17.1-4.8-16.8-9-14-11.8-11.2-14.6-7.9-13.9-4.5-13.2-2.2-9.7Z"/><g fill="#1f120b"><ellipse cx="-8.4" cy="-2.2" rx="3.9" ry="4.8"/><ellipse cx="8.4" cy="-2.2" rx="3.9" ry="4.8"/><circle cx="-2" cy="5.6" r="1"/><circle cx="2" cy="5.6" r="1"/></g><g fill="#fff"><circle cx="-7" cy="-4.2" r="1.3"/><circle cx="9.8" cy="-4.2" r="1.3"/></g><path fill="none" stroke="#1f120b" stroke-linecap="round" stroke-width="1.8" d="M-5.6 10.1Q0 16.2 5.6 10.1"/></g></svg>
+    Monkey Cursor<span class="corner"><button class="icon" type="button" data-settings aria-label="Settings" aria-haspopup="dialog"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="5.6" stroke-width="4"/><path stroke-width="4.2" d="M12 3v.6M12 20.4v.6M3 12h.6M20.4 12h.6M5.6 5.6l.5.5M17.9 17.9l.5.5M5.6 18.4l.5-.5M17.9 6.1l.5-.5"/></svg></button><button class="icon" type="button" aria-label="Close" data-note="The window would close here."><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m3 3 12 12M15 3 3 15"/></svg></button></span></header>
+  <nav class="tabs" aria-label="Screens"><button type="button" aria-current="page">Customise</button><button type="button" data-settings aria-haspopup="dialog">Auto-pause</button></nav>
+  <div class="stage"><div id="actor" aria-hidden="true"><canvas id="pet"></canvas>
+    <span class="tip"><svg class="dot" style="left:-6px;top:-6px" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="6" fill="#fff"/><circle cx="6" cy="6" r="3.9" fill="#c95a12"/></svg><svg class="arrow" style="left:-1px;top:-1px" width="14" height="21" viewBox="0 0 14 21"><path d="M1 1V16.5L4.7 13 7.2 19.2 10 18 7.5 12H12.6Z" fill="#fff" stroke="#000" stroke-linejoin="round"/></svg></span></div></div>
+  <div class="id"><h1 aria-label="Punch"><svg viewBox="0 0 282 100" aria-hidden="true"><text x="8" y="78" textLength="264">Punch</text></svg></h1><p>Your desktop companion</p></div>
+
+  <div class="panel">
+    <fieldset class="group point"><legend><span>Pointer</span></legend><div class="opts">
+      <label><input type="radio" name="point" id="p-dot" checked><svg width="24" height="24" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.7" fill="#fff" stroke="#0003" stroke-width=".4"/><circle cx="6" cy="6" r="3.9" fill="#c95a12"/></svg>Red dot</label>
+      <label><input type="radio" name="point" id="p-own"><svg width="18" height="27" viewBox="0 0 14 21" aria-hidden="true"><path d="M1 1V16.5L4.7 13 7.2 19.2 10 18 7.5 12H12.6Z" fill="#fff" stroke="#000" stroke-linejoin="round"/></svg>My normal pointer</label></div></fieldset>
+    <fieldset class="group size"><legend><span>Size</span></legend><div class="opts">
+      <label><input type="radio" name="size" value="small"><canvas data-pic="hug" data-zoom=".5"></canvas><b>Small</b></label>
+      <label><input type="radio" name="size" value="medium" checked><canvas data-pic="hug" data-zoom=".714"></canvas><b>Medium</b></label>
+      <label><input type="radio" name="size" value="large"><canvas data-pic="hug" data-zoom="1"></canvas><b>Large</b></label></div></fieldset>
+    <fieldset class="group walk"><legend><span>Walks</span><small class="any">Pick any</small><small class="need" role="status">Switch one on! Until then he hugs his toy.</small></legend><div class="opts">
+      <label><canvas data-pic="walk"></canvas><span>Hug<input type="checkbox" role="switch" name="walk" value="hug" checked></span></label>
+      <label><canvas data-pic="drag"></canvas><span>Drag<input type="checkbox" role="switch" name="walk" value="drag" checked></span></label>
+      <label><canvas data-pic="carry"></canvas><span>Carry<input type="checkbox" role="switch" name="walk" value="carry" checked></span></label></div></fieldset>
+    <div class="group more"><label class="row">Volume reactions<input type="checkbox" role="switch" name="volume" checked></label><label class="row">Start with the computer<input type="checkbox" role="switch" name="start"></label></div>
+  </div>
+</main>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="sheet-top"><h2 id="settings-title"><span>Settings</span></h2><button class="icon corner" type="button" id="back" aria-label="Back to Punch"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="m3 3 12 12M15 3 3 15"/></svg></button></div>
+  <div class="sheet"><div>
+    <section aria-labelledby="h-normal"><h3 id="h-normal"><span>Use</span> <span>my</span> <span>normal</span> <span>pointer</span> <span>when…</span></h3>
+      <p class="note">On: Punch takes a break. Off: Punch stays with you.</p>
+      <label class="row"><span>Presenting<small>A PowerPoint slide show, or Windows presentation mode.</small></span><input type="checkbox" role="switch" checked></label>
+      <details class="apps" open><summary class="row"><span>Using apps I choose<small id="names" aria-live="polite">Photo editor</small></span><i class="choose">Choose…</i><i class="ready">Done</i></summary>
+        <div id="chosen"><div class="pickrow"><span>Photo editor</span><button class="pill add" type="button" aria-label="Add Photo editor">Add</button><button class="pill remove" type="button" aria-label="Remove Photo editor">Remove</button></div></div><p class="note">Open now:</p><div id="others"><div class="pickrow"><span>Drawing app</span><button class="pill add" type="button" aria-label="Add Drawing app">Add</button><button class="pill remove" type="button" aria-label="Remove Drawing app">Remove</button></div><div class="pickrow"><span>Code editor</span><button class="pill add" type="button" aria-label="Add Code editor">Add</button><button class="pill remove" type="button" aria-label="Remove Code editor">Remove</button></div></div>
+        <button class="pill browse" type="button">Browse for an app…</button><small id="browse-note" role="status"></small></details>
+      <label class="row"><span>On battery saver</span><input type="checkbox" role="switch" checked></label>
+      <label class="row"><span>Typing</span><input type="checkbox" role="switch"></label>
+      <p class="note">You can always use Pause in his menu.</p></section>
+  </div><div>
+    <section aria-labelledby="h-theme"><h3 id="h-theme"><span>Theme</span></h3><div class="opts themes" role="radiogroup" aria-labelledby="h-theme"><label><input type="radio" name="theme" value="light" checked><span class="swatch s-light"></span>Light</label><label><input type="radio" name="theme" value="dark"><span class="swatch s-dark"></span>Dark</label></div></section>
+    <section aria-labelledby="h-shots"><h3 id="h-shots"><span>Screenshots</span></h3>
+      <label class="row"><span>Show Punch in screenshots and recordings<small>Off: you still see him, but he is left out of the picture.</small></span><input type="checkbox" role="switch" checked></label></section>
+    <section aria-labelledby="h-news"><h3 id="h-news"><span>Updates</span></h3>
+      <div class="about"><button class="pill" type="button" id="check">Check for updates</button><small id="update" role="status">Version number shows here</small></div>
+      <label class="row"><span>Check for updates when Monkey Cursor starts</span><input type="checkbox" role="switch" checked></label></section>
+  </div></div>
+</dialog>
+<div hidden><i id="state"></i><i id="file"></i></div>
+
+<script>window.monkeyCursorDesktop = true;   // no built-in dot: this page shows the chosen pointer itself</script>
+<script>
+// Punch himself: index.html's own drawing code, unchanged except DPR, which is higher because he is shown larger
+const cv = document.getElementById('pet'), g = cv.getContext('2d'), label = document.getElementById('state');
+const W = 640, H = 560, ROOT = [310, 320], SPOT = [-56, -94];   // feet in the canvas; click point relative to the feet
+const DPR = Math.min((devicePixelRatio || 1) * 3, 4);
+cv.width = W * DPR; cv.height = H * DPR;
+const FUR = '#83786c', ARM = '#6a6057', SKIN = '#f2c3a2', INK = '#1f120b', OR = '#e8701f', ORD = '#c95a12', PALE = '#fbd59a', PAD = '#f29a45', VINE = '#6f9a4a';
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// ---- maths: x = his side, y = up, z = the way he faces ----
+const {sin, cos, PI, hypot, min, max} = Math;
+const mix = (a, b, t) => a + (b - a) * t, mix3 = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
+const ease = t => { t = min(1, max(0, t)); return t * t * (3 - 2 * t); };
+const add = (a, b) => a.map((v, i) => v + b[i]);
+const wrap = a => Math.atan2(sin(a), cos(a));
+const PITCH = .34;
+let cam;   // {yaw, roll, pivot, shift}
+function turn([x, y, z]) {   // rotate a direction into the view: right, up, towards you
+  const r = cam.roll, x1 = x * cos(r) - y * sin(r), y1 = x * sin(r) + y * cos(r);
+  const x2 = x1 * cos(cam.yaw) + z * sin(cam.yaw), d = z * cos(cam.yaw) - x1 * sin(cam.yaw);
+  return [x2, y1 * cos(PITCH) - d * sin(PITCH), d * cos(PITCH) + y1 * sin(PITCH)];
+}
+function unturn([x, y, d]) {
+  const y1 = y * cos(PITCH) + d * sin(PITCH), d1 = d * cos(PITCH) - y * sin(PITCH);
+  const x1 = x * cos(cam.yaw) - d1 * sin(cam.yaw), z = x * sin(cam.yaw) + d1 * cos(cam.yaw), r = cam.roll;
+  return [x1 * cos(r) + y1 * sin(r), -x1 * sin(r) + y1 * cos(r), z];
+}
+const view = p => { const q = turn([p[0], p[1] - cam.pivot, p[2]]); return [q[0] + cam.shift, q[1] + cam.pivot * cos(PITCH), q[2]]; };
+function bend(a, b, l1, l2, hint) {   // where the elbow or knee goes
+  const v = b.map((n, i) => n - a[i]), len = hypot(...v) || 1, d = min(len, l1 + l2 - .01), u = v.map(n => n / len);
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), out = Math.sqrt(max(0, l1 * l1 - along * along));
+  const dot = hint[0] * u[0] + hint[1] * u[1] + hint[2] * u[2], h = hint.map((n, i) => n - dot * u[i]), hl = hypot(...h) || 1;
+  return [a.map((n, i) => n + u[i] * along + h[i] / hl * out), a.map((n, i) => n + u[i] * d)];
+}
+
+const BIG = 1.4;   // the orangutan is bigger than he is
+const ground = ([x, y, z]) => [x, y * cos(PITCH) - z * sin(PITCH), z * cos(PITCH) + y * sin(PITCH)];
+
+// ---- drawing: every part goes in a list, then far to near ----
+let parts;
+const desktop = window.monkeyCursorDesktop === true;
+let desktopButtons = 0, drawDesktopBurst = null;
+function drawBurst(ctx, x, y, b) {
+  ctx.strokeStyle = `rgba(201,90,18,${1 - b})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) { const a = i * PI / 3 + .3, r = 11 + b * 8; ctx.beginPath(); ctx.moveTo(x + cos(a) * r, y + sin(a) * r); ctx.lineTo(x + cos(a) * (r + 5), y + sin(a) * (r + 5)); ctx.stroke(); }
+}
+const part = (d, fn) => parts.push([d, fn]);
+function disc(q, r, col) { g.fillStyle = col; g.beginPath(); g.arc(q[0], -q[1], r, 0, 7); g.fill(); }
+function line(qs, w, col, solid) {
+  g.strokeStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath();
+  qs.forEach((q, i) => i ? g.lineTo(q[0], -q[1]) : g.moveTo(q[0], -q[1])); g.stroke();
+  if (solid) { g.fillStyle = col; g.fill(); }
+}
+const bone = (ps, w, col, lift) => boneAt(ps.map(view), w, col, lift);
+function boneAt(q, w, col, lift = 0) { part(q.reduce((s, p) => s + p[2], 0) / q.length + lift, () => line(q, w, col)); }
+const ball = (p, r, col, lift) => ballAt(view(p), r, col, lift);
+function ballAt(q, r, col, lift = 0) { part(q[2] + lift, () => disc(q, r, col)); }
+
+// Punch's arms and legs: one soft curve, full at the top and slimmer at the end, with a shaded underside
+function limb(ps, radii, lift1 = 0, lift2 = 0) {
+  const [a, b, c] = ps.map(view), k = b.map((v, i) => v * 1.5 - (a[i] + c[i]) / 4), N = 20;
+  const at = Array.from({length: N + 1}, (_, i) => { const t = i / N, u = 1 - t; return a.map((v, j) => u * u * v + 2 * u * t * k[j] + t * t * c[j]); });
+  const r = i => i < N / 2 ? mix(radii[0], radii[1], i / N * 2) : mix(radii[1], radii[2], i / N * 2 - 1);
+  // the shade stays inside the arm's edge and fades in below the shoulder, so it never looks like an outline.
+  // the two halves' fur overlaps a little, to hide the join at the elbow
+  const shade = i => 1.3 * ease((i / N - .1) / .45);
+  const half = (from, to, d) => [[-.3, '#786d61', 0], [0, FUR, 1]].forEach(([back, col, lit]) => part(d + back, () => {
+    for (let i = max(0, from - lit * 5); i < min(N, to + lit * 3); i++) { const up = lit * shade(i + .5); line([at[i], at[i + 1]].map(q => [q[0], q[1] + up]), r(i) + r(i + 1) - up * 2, col); }
+  }));
+  half(0, N / 2, (a[2] + b[2]) / 2 + lift1); half(N / 2, N, (b[2] + c[2]) / 2 + lift2);
+}
+function hand(from, p, s, lift) {   // a mitten with a thumb, pointing the way the arm does
+  const a = view(from), q = view(p), n = hypot(q[0] - a[0], q[1] - a[1]) || 1, u = [(q[0] - a[0]) / n, (q[1] - a[1]) / n], side = u[0] > 0 ? 1 : -1;
+  part(q[2] + lift, () => {
+    line([[q[0] - u[1] * side * 3, q[1] + u[0] * side * 3], [q[0] - u[1] * side * 6.6 + u[0] * 2, q[1] + u[0] * side * 6.6 + u[1] * 2]], 4.6, SKIN);
+    line([q, [q[0] + u[0] * 2.6, q[1] + u[1] * 2.6]], 13, SKIN);
+  });
+}
+function foot(p, s, lift = 1) {   // long monkey foot with the big toe set apart
+  const h = view(add(p, [0, 0, -1])), t = view(add(p, [s * 1.5, .5, 10])), b = view(add(p, [-s * 5, .5, 6]));
+  part((h[2] + t[2]) / 2 + lift, () => { line([h, b], 5.5, SKIN); line([h, t], 11.5, SKIN); });
+}
+
+const ring = (x, y, rx, ry = rx) => Array.from({length: 20}, (_, i) => [x + rx * cos(i * PI / 10), y + ry * sin(i * PI / 10)]);
+const arc = (x, y, w, h) => Array.from({length: 9}, (_, i) => [x + w * (i / 4 - 1), y - h * (1 - (i / 4 - 1) ** 2)]);
+const half = [[0, .22], [.16, .47], [.4, .52], [.6, .32], [.62, .02], [.6, -.3], [.42, -.58], [.15, -.7]];
+const FACE = [...half, ...half.slice(1).reverse().map(([x, y]) => [-x, y])];
+
+// paint a flat shape onto a round head, so it slides round as he turns
+const axes = (nod, tilt) => [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(([u, v, w]) => {
+  const y = v * cos(nod) - w * sin(nod), z = v * sin(nod) + w * cos(nod);
+  return turn([u * cos(tilt) - y * sin(tilt), u * sin(tilt) + y * cos(tilt), z]);
+});
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = v => { const n = hypot(...v) || 1; return v.map(c => c / n); };
+const square = (up, front) => { const Y = unit(up), X = unit(cross(Y, front)); return [X, Y, cross(X, Y)]; };
+function painter(q, r, [X, Y, Z]) {
+  const at = (u, v, w) => X.map((_, i) => u * X[i] + v * Y[i] + w * Z[i]);
+  const put = (u, v, w) => { const t = at(u, v, w); return [q[0] + t[0] * r, q[1] + t[1] * r, t[2]]; };
+  const paint = (pts, col, w) => {
+    let seen = 0;
+    const s = pts.map(([u, v]) => {
+      const t = at(u, v, Math.sqrt(max(0, 1 - u * u - v * v)));
+      if (t[2] > 0) seen++; else { const n = hypot(t[0], t[1]) || 1; t[0] /= n; t[1] /= n; }
+      return [q[0] + t[0] * r, -(q[1] + t[1] * r)];
+    });
+    if (!seen || (w && seen < s.length)) return;
+    g.beginPath();
+    if (w) { s.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.stroke(); return; }
+    s.forEach((p, i) => { const n = s[(i + 1) % s.length], m = [(p[0] + n[0]) / 2, (p[1] + n[1]) / 2]; i ? g.quadraticCurveTo(...p, ...m) : g.moveTo(...m); });
+    const n = s[1]; g.quadraticCurveTo(...s[0], (s[0][0] + n[0]) / 2, (s[0][1] + n[1]) / 2);
+    g.fillStyle = col; g.fill();
+  };
+  return {q, put, paint, front: at(0, 0, 1)[2]};
+}
+const SWIRL = Array.from({length: 25}, (_, i) => { const a = i / 24 * 3.5 * PI, r = .03 + i / 24 * .18; return [r * cos(a), r * sin(a)]; });   // dizzy eye, like ๑
+function punchHead(c, nod, tilt, shut, dazed, yawn) {
+  const r = 28, h = painter(view(c), r, axes(nod, tilt));
+  const ear = (s, col = FUR) => { const e = h.put(s * .98, .2, 0); disc(e, 7.5, col); if (h.front > -.1) disc(e, 4.2, SKIN); return e[2]; };
+  part(h.q[2], () => {
+    for (const s of [-1, 1]) {
+      ear(s);   // drawn first, so the fur covers half of it
+      const t = [[.8, .05], [1.17, -.42], [.5, -.8]].map(([u, v]) => h.put(s * u, v, 0));
+      g.fillStyle = FUR; g.beginPath(); t.forEach((p, i) => i ? g.lineTo(p[0], -p[1]) : g.moveTo(p[0], -p[1])); g.fill();
+    }
+    disc(h.q, r, FUR);
+    h.paint(FACE, SKIN);
+    for (const s of [-1, 1]) {
+      if (shut > .6) h.paint(arc(s * .3, .08, .15, .1), INK, 2.2);
+      else if (dazed) h.paint(SWIRL.map(([u, v]) => [s * .3 + u, .08 + v]), INK, 1.7);
+      else { h.paint(ring(s * .3, .08, .14, .17 * (1 - shut)), INK); if (shut < .3) h.paint(ring(s * .3 + .05, .15, .045), '#fff'); }
+      h.paint(ring(s * .07, -.2, .035), INK);
+      if (h.put(s * .98, .2, 0)[2] > .62) ear(s, ARM);
+    }
+    if (yawn > .1) { h.paint(ring(0, -.43, .1 + yawn * .06, yawn * .19), '#5b2a22'); h.paint(ring(0, -.43 - yawn * .1, .1 * yawn, .07 * yawn), '#e58f86'); }
+    else h.paint(arc(0, -.36, .2, .11), INK, 1.8);
+  });
+}
+function toyHead(q, ax) {
+  const r = 19.5 * BIG, h = painter(q, r, ax);
+  part(h.q[2], () => {
+    for (const s of [-1, 1]) disc(h.put(s, .02, 0), 5 * BIG, PALE);
+    line([h.put(-.1, .9, .1), h.put(-.2, 1.08, .1)], 8, ORD); line([h.put(.12, .9, .1), h.put(.22, 1.1, .1)], 8, ORD);
+    disc(h.q, r, OR);
+    for (const s of [-1, 1]) { h.paint(ring(s * .4, .24, .28), PALE); h.paint(ring(s * .4, .24, .14), INK); }
+    h.paint(ring(0, -.4, .62, .42), PALE);
+    for (const s of [-1, 1]) h.paint(ring(s * .15, -.24, .05), '#7a3d10');
+    h.paint(arc(0, -.4, .34, .2), '#7a3d10', 1.8);
+  });
+}
+
+// ---- state ----
+const now = () => performance.now() / 1000;
+const pet = {x: innerWidth / 2, y: innerHeight / 2, vx: 0, vy: 0, yaw: -.2, walk: 0, step: 0, rest: 0, sway: 0, swayV: 0, tap: 9, paw: -1, dizzy: 9, turn: 0, daze: 0, wake: 9, lay: 0, scroll: 9, way: 1, set: 0, vine: 0, high: 0, slide: 0, rope: 0, load: 0, wheel: 0, voice: 9, say: 0, call: 0, down: 0, moving: false, mode: 'hug', running: false, run: 0, drag: 0, carry: 0, along: PI, hand: 1, hold: 0, trail: [0, -90]};
+const goal = {x: pet.x, y: pet.y, slow: false, tap: false};
+const fileEl = document.getElementById('file'), file = {x: innerWidth * .16, y: innerHeight * .34};
+let grab = null, got = false;
+let idle = 0, clock = 0, stroll = 0, lap = 'hug';
+const WALKS = ['drag', 'carry', 'hug'], SAYS = {hug: 'Walking…', drag: 'Dragging his toy…', carry: 'Carrying his toy…', run: 'Running…'}, CALLS = {louder: 'Volume up…', softer: 'Volume down…', mute: 'Muted…'};
+// desktop settings (desktop/app/src/settings.html): size, walks and volume reactions. The overlay's Rust side pushes them in through __mcSettings.
+const settings = {size: 'medium', walks: {drag: true, carry: true, hug: true}, volume: true};
+const activeWalks = () => { const on = WALKS.filter(w => settings.walks[w]); return on.length ? on : ['hug']; };
+window.__mcSettings = s => {
+  if (!s || typeof s !== 'object') return;
+  if (['small', 'medium', 'large'].includes(s.size)) settings.size = s.size;
+  if (s.walks) for (const w of WALKS) if (typeof s.walks[w] === 'boolean') settings.walks[w] = s.walks[w];
+  if (typeof s.volume === 'boolean') { settings.volume = s.volume; if (!s.volume) { systemVoice = null; pet.voice = 9; pet.say = 0; } }
+  const walks = activeWalks(); if (!walks.includes(pet.mode)) pet.mode = walks[0];
+};
+
+const mood = (tap, walk, rest, how = 'hug') => how === 'file' ? 'Moving your file…' : how === 'dizzy' ? 'Dizzy…' : how === 'wake' ? 'Waking up…' : how === 'load' ? 'Loading…' : how === 'climb' ? 'Climbing…' : how === 'slide' ? 'Sliding down…' : CALLS[how] || (tap < .5 ? 'Tap!' : walk > .25 ? SAYS[how] : rest > .75 ? 'Zzz…' : 'Cuddling');
+console.assert(mood(0, 1, 1) === 'Tap!' && mood(9, 1, 0) === 'Walking…' && mood(9, 1, 0, 'carry') === 'Carrying his toy…' && mood(9, 0, 0, 'file') === 'Moving your file…' && mood(9, 1, 0, 'dizzy') === 'Dizzy…' && mood(9, 0, 1) === 'Zzz…' && mood(9, 0, .4) === 'Cuddling', 'mood rules');
+
+// sideways is drawn three-quarter, so his face stays in view
+const heading = (vx, vy) => { const a = Math.atan2(vx, vy); return Math.abs(a) < 2 ? a * .68 : a; };
+function startTap(paw = -1) { pet.tap = 0; pet.paw = paw; idle = 0; }   // left click -1, right click 1: the hand on that side of the screen. Middle click 0: the toy's paw
+// dizzy: spin three times hugging the toy, let it drop while his back is turned so it lands behind his feet, then from 0 sway,
+// knees buckle, plop onto his bottom, tip over onto the toy and lie there under the stars. Times in seconds
+const TURN = 1.2, DROP = -.3, SIT = 1.05, FALL = 1.3, DAZED = 2.4;
+// waking: sit up, yawn, scratch his head, turn to the toy and pick it up. Below 0 he is still falling asleep, for the button
+const YAWN = .4, SCRATCH = 1.4, PICK = 2.3, WOKEN = 3.1;
+// scrolling: he sets the toy down at the foot of a vine through the click point and climbs to TOP, then keeps climbing (way 1) or sliding (way -1)
+// until HANG seconds after the last turn of the wheel. Then he slides back to the toy and picks it up. He stays on the pointer, so the ground sinks instead
+const HANG = .5, TOP = still ? 0 : 112;
+function startScroll(way, from = 0) {
+  if (grab || pet.dizzy < DAZED) return;
+  if (goal.slow) { goal.x = pet.x; goal.y = pet.y; goal.tap = false; }
+  pet.scroll = from; pet.way = way; pet.tap = pet.wake = 9; stroll = 0;
+}
+// volume: he lays the toy flat on the ground behind him, sits and calls out, louder (say 1) or softer (say -1), or covers his mouth (say 0). VOICE seconds each
+const VOICE = 2.3, WORDS = [.3, .65, 1];   // when each word comes out
+const VOICE_HOLD = 1.6, VOICE_QUIET = .3, VOICE_DIRECTION = .15;
+let systemVoice = null;
+function startVoice(say, system = false) {
+  if (grab || pet.dizzy < DAZED) return;
+  pet.voice = 0; pet.say = say; pet.wake = pet.scroll = 9; stroll = 0;
+  if (!system) pet.tap = 9;
+}
+function startSystemVoice(say) {
+  if (!settings.volume || grab || pet.dizzy < DAZED || ![-1, 0, 1].includes(say)) return false;
+  if (!systemVoice || pet.voice >= VOICE) {
+    startVoice(say, true);
+    systemVoice = {last: clock, direction: say, since: clock, repeated: false, moving: false, seatUntil: 0};
+    return true;
+  }
+  if (say === 0) pet.say = 0;
+  if (say !== systemVoice.direction) {
+    systemVoice.direction = say;
+    systemVoice.since = clock;
+  }
+  systemVoice.last = clock;
+  systemVoice.repeated = say !== 0;
+  return false;
+}
+function advanceSystemVoice(dt, moving) {
+  const reaction = systemVoice;
+  if (reaction.direction !== pet.say && clock - reaction.since >= VOICE_DIRECTION) pet.say = reaction.direction;
+  if (reaction.moving && !moving) reaction.seatUntil = clock + .6;
+  reaction.moving = moving;
+  const quiet = clock - reaction.last, settling = clock < reaction.seatUntil;
+  if (!pet.say && moving) {
+    if (quiet >= 2) pet.voice = VOICE;
+    return;
+  }
+  if (reaction.repeated || settling) {
+    if (quiet >= VOICE_QUIET && !settling) pet.voice = VOICE;
+    else {
+      // Short bursts finish the words during the quiet interval without replaying them.
+      const finalWord = reaction.repeated ? VOICE_HOLD * ease((quiet - VOICE_DIRECTION) / .13) : 0;
+      pet.voice = max(pet.voice, min(VOICE_HOLD, pet.voice + dt), finalWord);
+    }
+  } else pet.voice += dt;
+}
+function startDizzy() {
+  if (grab) return;
+  if (goal.slow) { goal.x = pet.x; goal.y = pet.y; goal.tap = false; }   // he stops walking to a finger, but never leaves a mouse
+  const w = wrap(-.2 - pet.yaw);
+  pet.turn = still ? 0 : w + (w < 0 ? -6 : 6) * PI;   // three full turns, ending face on
+  stroll = 0; pet.dizzy = -TURN; pet.tap = pet.wake = pet.scroll = pet.voice = 9;
+}
+function update(dt) {
+  clock += dt; idle += dt;
+  if (stroll > 0) {   // a lap, so every direction shows
+    stroll -= dt; const a = clock * (lap === 'run' ? 2.6 : 1.5), rx = min(innerWidth * .3, 220), ry = min(innerHeight * .14, 110);
+    goal.x = innerWidth / 2 - 10 + cos(a) * rx; goal.y = innerHeight * .46 + sin(a) * ry; goal.slow = true;
+  }
+  const was = pet.dizzy, dizzy = (pet.dizzy += dt) < DAZED, turning = pet.dizzy < 0, dazed = dizzy && pet.dizzy > DROP;
+  const waking = (pet.wake += dt) < WOKEN, climbing = (pet.scroll += dt) < HANG, away = climbing || pet.set > 0, busy = dizzy || waking || away;
+  if (busy || desktopButtons) idle = 0;
+  pet.lay = waking && pet.wake > 0 && pet.wake < PICK + .25 ? 1 : max(0, pet.lay - dt * 2.2);   // the toy stays on the ground until he picks it up
+  const hurry = pet.tap < .5 || dizzy || grab, was0 = pet.high;   // a click, a file or a dizzy spell brings the toy straight back
+  if (climbing) {
+    pet.set = min(1, pet.set + dt * 4.5);
+    if (pet.set === 1) pet.vine = min(1, pet.vine + dt * 6);
+    if (pet.vine === 1) pet.high = min(TOP, pet.high + dt * (pet.way > 0 ? 130 : 260));
+  } else {
+    pet.high = max(0, pet.high - dt * (hurry ? 1300 : 260));
+    if (!pet.high || hurry) pet.vine = max(0, pet.vine - dt * (hurry ? 10 : 6));
+    if (!pet.vine || hurry) pet.set = max(0, pet.set - dt * (hurry ? 10 : 3.2));
+  }
+  const sliding = climbing ? pet.way < 0 && pet.high === TOP : pet.high > 0;
+  pet.slide += Math.sign(sliding - pet.slide) * min(Math.abs(sliding - pet.slide), dt * 8);
+  pet.rope += pet.high - was0 + (climbing && !still && pet.high === TOP ? dt * mix(110, -260, pet.slide) : 0);
+  pet.daze += Math.sign(dazed - pet.daze) * min(Math.abs(dazed - pet.daze), dt * 4);
+  const dx = goal.x - pet.x, dy = goal.y - pet.y, far = hypot(dx, dy), ox = pet.x, oy = pet.y;
+  const followRate = !desktop || desktopButtons || pet.tap < .5 ? 30 : 11;
+  const go = grab && !got ? min(far, 1100 * dt) : goal.slow ? min(far, (pet.running ? 600 : pet.mode === 'hug' ? 300 : 230) * dt) : far * (1 - Math.exp(-dt * followRate));   // a mouse is followed closely, a finger is walked to
+  if (far > .01) { pet.x += dx / far * go; pet.y += dy / far * go; }
+  if (grab && !got && far < 3) { got = true; if (pet.drag < .1) pet.trail = [88, -18]; }
+  if (got) { idle = 0; file.x = pet.x - grab[0]; file.y = pet.y - grab[1]; }
+  pet.hold += ((got ? 1 : 0) - pet.hold) * (1 - Math.exp(-dt * 16));
+  if (goal.tap && far < 2) { goal.tap = false; startTap(); }
+  const k = 1 - Math.exp(-dt * 14), px = pet.vx;
+  pet.vx = mix(pet.vx, (pet.x - ox) / dt, k); pet.vy = mix(pet.vy, (pet.y - oy) / dt, k);
+  const speed = hypot(pet.vx, pet.vy);
+  if (speed > 25) { if (idle > 5 && pet.rest > .99 && !goal.slow && !grab && !still) pet.wake = 0; idle = 0; }
+  if (pet.voice >= VOICE) systemVoice = null;
+  const movingVoice = systemVoice && (speed > 25 || far > 2);
+  if (systemVoice) advanceSystemVoice(dt, movingVoice); else pet.voice += dt;
+  const calling = pet.voice < VOICE && speed <= 25 && !movingVoice && !busy && !grab && pet.tap > .6;
+  const quick = hurry || busy || speed > 25, posed = calling || pet.down > .25 && !quick;   // he keeps the pose until the toy is nearly back
+  pet.call += Math.sign(posed - pet.call) * min(Math.abs(posed - pet.call), dt * (pet.tap < .5 ? 9 : 5));
+  if (calling) idle = 1.7;   // seated
+  // the toy is hugged and he faces front before it goes down, so it never cuts through him. Asleep, it is lying there already
+  const laying = calling && pet.drag + pet.carry === 0 && (pet.down > .4 || Math.abs(pet.yaw + .25) < .4);
+  pet.down = calling && pet.rest > .99 ? 1 : laying ? min(1, pet.down + dt * 2.5) : calling ? pet.down : max(0, pet.down - dt * (quick ? 9 : 2.5));
+  // loading: pet.load is the seconds left. Whenever the pointer rests he jogs inside a loading ring, the toy on his back; he still walks and taps
+  const jogging = (pet.load = max(0, pet.load - dt)) > 0 && speed <= 25 && !busy && !calling && !grab && pet.tap > .6;
+  pet.wheel += Math.sign(jogging - pet.wheel) * min(Math.abs(jogging - pet.wheel), dt * (pet.tap < .5 ? 8 : 4));
+  if (jogging) idle = .6;   // on his feet, never asleep
+  pet.walk = mix(pet.walk, still ? 0 : dizzy ? turning * .5 : waking || away ? 0 : jogging ? 1 : ease((speed - 15) / 120), 1 - Math.exp(-dt * 12));
+  pet.step += dt * 2 * PI * (jogging ? 2 : min(2.6, .9 + speed / 260)) * (pet.walk > .02);
+  pet.tap = desktopButtons && pet.tap < .5 ? min(.24, pet.tap + dt) : pet.tap + dt;   // hold the contact pose until release
+  if (!busy && !pet.moving && pet.walk > .3 && speed > 15) {   // each time he sets off he swaps walking style
+    const walks = activeWalks();
+    pet.moving = true; pet.mode = stroll > 0 ? lap : walks[(walks.indexOf(pet.mode) + 1) % walks.length];
+    pet.along = pet.vx > 0 ? 0 : PI;
+    if (!pet.daze) pet.trail = [-pet.vx / speed * 90, -pet.vy / speed * 90];
+  }
+  // a fast mouse makes him run until it is well slowed down, so he does not flicker between the two
+  pet.running = !still && !busy && !grab && pet.tap > .5 && (stroll > 0 ? lap === 'run' && pet.walk > .3 : speed > (pet.running ? 400 : 900));
+  if (pet.running) { pet.moving = true; pet.mode = 'drag'; }
+  pet.run += Math.sign(pet.running - pet.run) * min(Math.abs(pet.running - pet.run), dt * 5);
+  if (idle > .45 || pet.tap < .5 || busy) pet.moving = false;
+  for (const how of ['drag', 'carry']) {
+    const on = busy || calling || pet.down ? 0 : got ? +(how === 'drag') : pet.moving && pet.mode === how ? 1 : 0;   // with a file in one hand he can only drag the toy
+    pet[how] += Math.sign(on - pet[how]) * min(Math.abs(on - pet[how]), dt * (pet.tap < .5 || away || calling ? 8 : dizzy || pet.running ? 5 : 3));
+  }
+  if (Math.abs(pet.vx) > 30) pet.along = mix(pet.along, pet.vx > 0 ? 0 : PI, 1 - Math.exp(-dt * 7));   // carried toy's head points the way he goes
+  const tx = pet.trail[0] - pet.x + ox, ty = pet.trail[1] - pet.y + oy, tl = hypot(tx, ty) || 1;   // the toy is towed, so it swings wide on turns
+  pet.trail = [tx / tl * 90, ty / tl * 90];
+  if (got && pet.trail[0] < 0) pet.trail[1] = max(34, Math.sqrt(8100 - pet.trail[0] ** 2));   // swings round below, clear of the file
+  if (!dizzy && Math.abs(sin(pet.yaw)) > .3) pet.near = pet.yaw > 0 ? -1 : 1;
+  pet.hand = mix(pet.hand, got ? 1 : pet.near || 1, 1 - Math.exp(-dt * 9));
+  const aim = pet.tap < .6 || dizzy ? pet.tap < .6 && pet.paw > 0 ? -.95 : -.2 : waking ? (pet.wake < 0 ? .3 : pet.wake > PICK - .1 && pet.wake < WOKEN - .2 ? .9 : -.2) : away ? -.85 : got ? (speed > 40 ? max(-1.05, min(1.05, heading(pet.vx, max(pet.vy, Math.abs(pet.vx) * .15 + 1)))) : pet.yaw) : speed > 40 ? heading(pet.vx, pet.vy) : calling ? (pet.say && pet.down > .5 ? -.8 : -.3) : jogging ? .85 : idle > .4 ? (pet.rest > .43 ? .3 : -.2) : pet.yaw;
+  const round = z => ease(z / TURN + 1);
+  pet.yaw = wrap(pet.yaw + (was < 0 && pet.turn ? pet.turn * (round(pet.dizzy) - round(was)) : wrap(aim - pet.yaw) * (1 - Math.exp(-dt * (pet.tap < .6 ? 26 : 10)))));
+  const want = dizzy ? (pet.dizzy > FALL ? 1 : pet.dizzy > SIT ? .42 : 0) : waking ? (pet.wake < 0 ? 1 : pet.wake < PICK + .3 ? .42 : 0) : calling && pet.down < 1 && pet.rest > .42 ? pet.rest : idle > 5 ? 1 : idle > 1.6 ? .42 : 0;   // stand, sit, then lie down
+  pet.rest += Math.sign(want - pet.rest) * min(Math.abs(want - pet.rest), dt * (want < pet.rest ? waking ? 1.6 : 2.6 : dizzy ? 4 : calling ? 2.6 : .62));
+  pet.swayV += (-pet.sway * 130 - pet.swayV * 9 + max(-900, min(900, (pet.vx - px) / dt)) * .035) * dt; pet.sway = max(-.7, min(.7, pet.sway + pet.swayV * dt));
+}
+
+function draw() {
+  const sit = ease(pet.rest / .42), lie = ease((pet.rest - .42) / .58), w = pet.walk, t = pet.step;
+  const breath = still ? 0 : sin(clock * (lie > .5 ? 1.7 : 2.6)), R = ease(pet.run), bob = w * Math.abs(sin(t)) * 4 * (1 - R), sideStep = w * sin(t) * (1 - R);
+  // tap: wind up, slap, hold, back to the hug
+  const T = pet.tap, reach = max(pet.hold, T < .5 ? ease(T / .1) * (1 - ease((T - .3) / .2)) : 0), wind = ease(T / .08) * (1 - ease((T - .1) / .07)), hit = T < .5 ? ease((T - .12) / .05) * (1 - ease((T - .28) / .2)) : 0;
+  // the right hand is on the far side, so he turns and leans in to reach the same point
+  const paw = got ? -1 : pet.paw, dip = paw < 0 ? -hit : 0, cross = paw > 0 ? reach : 0, offer = paw ? 0 : reach;   // offer: he holds the toy up and taps with its paw
+  // dizzy: E blends it in and puts the toy on the ground, lurch is the side to side sway, thud the squash as he lands
+  const Z = pet.dizzy, E = ease(pet.daze), pulse = (a, b) => still ? 0 : E * sin(PI * min(1, max(0, (Z - a) / (b - a))));
+  const thud = pulse(SIT + .08, SIT + .36), lurch = still ? 0 : E * sin(clock * 9) * mix(1, .4, sit) * (1 - lie), loll = still ? 0 : E * mix(1, .7, sit) * (1 - lie * .7);
+  const weak = pulse(.25, SIT + .1), buckle = pulse(.3, .7) * 6;
+  // waking: L keeps the toy on the ground, then lifts it
+  const A = pet.wake, L = ease(pet.lay), G = max(E, L), round = sin(L * PI) * 40, span = (a, b) => ease((A - a) / .25) * (1 - ease((A - b) / .25)), yawn = span(YAWN, SCRATCH - .3), itch = span(SCRATCH, PICK - .3), grasp = ease((A - PICK) / .2);
+  // scrolling: S sets the toy down by the vine, V puts him on it, slide goes from climbing to sliding. cycle: grip and ride down with the vine, then reach up again
+  const V = ease(pet.vine), S = ease(pet.set), stoop = 4 * S * (1 - S), slide = ease(pet.slide), REACH = 43;
+  const cycle = (top, low, grip, off) => { const q = (((pet.rope / 66 + off) % 1) + 1) % 1; return q < grip ? mix(top, low, q / grip) : mix(low, top, ease((q - grip) / (1 - grip))); };
+  const K = ease(pet.wheel);   // loading: K puts the toy on his back and brings up the ring
+  // volume: Q is the sitting pose, hush brings his hands to his mouth, shout opens it on each word
+  const Q = ease(pet.call), hush = pet.say ? 0 : Q, loud = pet.say > 0, shout = pet.say && pet.voice < VOICE ? max(...WORDS.map((at, i) => ease((pet.voice - at) / .08) * (1 - ease((pet.voice - at - (i > 1 ? .75 : .2)) / .12)) * (loud ? .7 + i * .25 : .5 - i * .12))) : 0;
+  // the toy goes round his side, not through him: aside takes it out of the hug, laid lays it down behind him, straight levels its legs
+  const aside = ease(pet.down * 2), laid = ease(pet.down * 2 - 1), letGo = [ease(pet.down * 4 - 1), ease(pet.down * 4)], upright = aside * (1 - laid), swerve = sin(laid * PI), straight = laid * (1 - lie);
+  const flat = max(lie, G, laid), D = ease(pet.drag), C = ease(pet.carry), hipY = mix(mix(30, 21, sit), 19, lie) + bob * (1 - D * .4) + pulse(SIT - .2, SIT + .1) * 5 - buckle + offer * 5, lean = w * 6 + hit * 5 + D * 13 - C * 7, side = -1;
+  const tuck = cross * (1 - D) * 40;   // leaning in, his body stays behind the toy he hugs
+  cam = {yaw: pet.yaw, roll: sideStep * (.06 + C * .05) - lurch * .1, pivot: hipY * (1 - E), shift: lie * -18 + K * 10 + S * (SPOT[0] - REACH * sin(pet.yaw))};
+  parts = [];
+  // running: R brings him down on all fours, back level, bounding from both legs onto his free hand
+  const hip = mix3([lurch * 6, hipY, cross * 6 + V * 9], [0, 30 + cos(t) * 3, -12], R), chest = mix3([lurch * 8 + sideStep * 1.5 + dip * 4 + lie * 19, hipY + mix(27, 19 + breath, lie) - thud * 5 + yawn * 3 + cross * 3 - stoop * 9, 2 + lean * .6 + cross * 19 - V * slide * 5 + stoop * 14], [0, 41 - cos(t) * 4, 17 + sin(t) * 3], R);
+  const head = add(chest, mix3([lurch * 3 + dip * 5 + sideStep + lie * 22 + offer * 11, mix(32, 13, lie) + breath * .8 - thud * 4, 3 + lean * .5 + lie * 3 - cross * 25 - V * 5], [0, 15 + cos(t - .6) * 2, 21], R));
+
+  { const a = view(hip), b = view(chest), rb = 17.5 + breath * .4 + lie * breath * .5; part((a[2] + b[2]) / 2 - tuck, () => { for (let i = 0; i <= 10; i++) disc(mix3(a, b, i / 10), mix(21.5, rb, i / 10), FUR); }); }
+  ball(add(mix3(hip, chest, .55), [0, R * -9, 8 - R * 6]), 12.5, '#c4b8a6', 2 - R * 22 - tuck * 1.6);
+  bone([add(hip, [0, -2 + R * 8, -16]), add(hip, [sideStep * 4, 4 + R * 12, -26])], 9, FUR);
+  for (const s of [-1, 1]) {
+    const p = t + (s > 0 ? PI : 0), a = add(hip, [s * 10, -3, 0]);
+    const beat = t + (s > 0 ? .7 : 0), walkFoot = mix3([s * 10, 4 + max(0, cos(p)) * 10 * w, sin(p) * (15 + K * 5) * w + E * 10], [s * 11, 4 + max(0, cos(beat)) * 9, -8 + sin(beat) * 19], R);
+    const step = mix3(mix3(walkFoot, [s * (15 + E * 8), 5 + thud * 9, 20], sit), s > 0 ? [27, 5, 17] : [2, 5, 19], lie), clasp = [s * 4, mix(cycle(28, 6, .35, s > 0 ? .5 : 0), 14 + s * 3, slide), REACH - 11];
+    const [knee, end] = bend(a, mix3(step, clasp, V), 15, 15, [s * (.5 - weak + V), .3, 1]);   // weak knees knock together
+    limb([a, knee, end], [11.5, 9.5, 6.8]); foot(end, s, 1 + R * 9);
+  }
+  punchHead(head, -.3 + w * .08 + lie * .1 + hit * .1 - wind * .12 + loll * cos(clock * 9 - .9) * .22 - yawn * .25 + V * mix(-.2, .15, slide) + Q * pet.say * -.08 - shout * loud * .16, sideStep * .05 - dip * .12 - offer * .16 - lie * .95 - loll * sin(clock * 9 - .9) * .38 - itch * .2, E > .5 ? thud : lie > .5 ? 1 : max(ease(lie * 2), yawn, L * (1 - grasp) * .4, clock % 4.3 < .13 ? .9 : 0), E > .5, max(yawn, V * slide * .55, shout));
+
+  if (E * sit > .01) for (let i = 0; i < 3; i++) {   // little stars circle his head, passing behind it
+    const a = (still ? 0 : clock * 5) + i * PI * 2 / 3, c = view(head), q = [c[0] + cos(a) * 33, c[1] + 23 - sin(a) * 8], r = 6.5 * E * sit;
+    part(c[2] + sin(a) * 30, () => line(Array.from({length: 11}, (_, k) => { const b = k * PI / 5 + PI / 2, m = k % 2 ? r * .5 : r; return [q[0] + cos(b) * m, q[1] + sin(b) * m]; }), 2, '#f2b632', true));
+  }
+
+  // the orangutan: hugged in front, or towed along the ground. Every point blends between the two
+  const lag = pet.sway + w * sin(t - .9) * .14, onto = q => add(unturn([q[0] - cam.shift, q[1] - cam.pivot * cos(PITCH), q[2]]), [0, cam.pivot, 0]);   // from a place on the screen to a place on him
+  const apart = max(S, aside), spinS = sin(pet.yaw * apart), spinC = cos(pet.yaw * apart), tb = mix3(mix3(mix3([chest[0] - 18 * (1 - .6 * max(0, sin(pet.yaw))) + lag * 8, mix(mix(31, 23, sit), chest[1] - 27, lie) + bob, 29 + cross * 6], [sin(K * PI) * -55, hipY + 7 + sin(t * 2 - 1) * 2 * w, -37], K), onto(add(ground([-88, 24, 14]), [0, -pet.high, 0])), S), onto(ground([78, 23, 4 + sin(aside * PI) * 30])), aside);
+  const on = ([x, y, z]) => add(tb, [x * spinC - z * spinS, y, x * spinS + z * spinC]);   // a place on the hugged toy. Set down, it faces you
+  const psi = Math.atan2(pet.trail[0], pet.trail[1]), away = 24 + R * 16 + w * sin(t * 2) * 2.5, ux = sin(psi), uz = cos(psi);
+  const towed = (along, side, y) => ground([ux * (along + away) + uz * side, y, uz * (along + away) - ux * side]);
+  const swing = sin(D * PI) * 26 * pet.hand;
+  // carried crossways: level across his front, whichever way he faces
+  const front = ease((cos(pet.yaw) + .35) / .5) * 2 - 1, ax = cos(pet.along), az = sin(pet.along), jog = w * cos(t * 2 - .8) * 2;
+  const mid = add(view([0, hipY + 9, 0]), ground([sin(pet.yaw) * 7, 0, 25 * front]));
+  const level = (along, y, out = 0) => add(mid, ground([ax * along - az * out, y + along * .1 + jog, az * along + ax * out * Math.sign(ax || 1)]));
+  const bed = (x, y, z) => ground([x - 18, y, z - 22]);
+  const both = (hug, drag, side, pillow) => { const q = mix3(view(hug), drag, D); q[0] += swing; const p = mix3(mix3(q, side, C), pillow, flat); p[0] += round; return add(p, ground([swerve * 30, 0, swerve * -20])); };   // picked up, it comes round his side, not through him
+  const flop = lag * 26, grip = add(hip, mix3([pet.hand * 21, 4, -25 + w * sin(t) * 2], [pet.hand * 21, -4, -17], R));
+  boneAt([both(on([0, 5, 0]), towed(80, 0, 21), level(17, 0), bed(36, 22, 0)), both(on([lag * 10, -4, 0]), towed(101, 0, 20), level(-12, -1), bed(2, 22, 0))], 44, OR);
+  // middle click: he takes the toy's wrist, guides its paw to the point, lowers it again and only then lets go
+  const ready = 1 - max(D, C, aside), guide = paw || T > .6 ? 0 : ready * ease(T / .06) * (1 - ease((T - .46) / .12));
+  let wrist;
+  for (const s of [-1, 1]) {
+    const held = s > 0, sh = both(on([s * 19, 13, 2]), towed(74, s * 15, 22), level(22, -8, s * 10), bed(50, 20, s * 13));
+    const paw = both(mix3(on([s * 34 + flop, -12 + Math.abs(lag) * 6, 8]), add(chest, [s * 20, -4, held ? -6 : 9]), K), held ? view(grip) : towed(108, -36 + flop * .3, 7), level(25 - s * 9 + sin(t + s) * 5 * w, -33, s * 12), held ? bed(92, 7, 33) : bed(104, 7, -14));
+    const tapping = held ? 0 : offer * ready, spot = [SPOT[0] - wind * 7, -SPOT[1] + wind * 7, 30];
+    const hd = held ? mix3(paw, view(mix3(add(tb, [19, 9, 19]), grip, D)), Z < 0 ? sin(D * PI) : 0) : mix3(paw, spot, tapping);   // pulled in for the spin, its paw stays in his hand
+    const el = mix3(both(mix3(on([s * 31 + flop * .5, 3, 5]), add(chest, [s * 23, -6, -10]), K), held ? add(mix3(sh, view(grip), .5), [0, -5, 0]) : towed(90, -31, 10), level(27 - s * 7, -21, s * 13), held ? bed(68, 9, 32) : bed(76, 12, -18)), add(mix3(sh, spot, .5), [-9, -3, 0]), tapping);
+    if (!held) wrist = mix3(hd, el, .45);
+    boneAt([sh, el, hd], 14, OR, (held ? D * -30 : tapping * -20 + K * 22) - swerve * 60); ballAt(hd, 6.8, PAD, 1 + C * 12 + (held ? D * 8 : K * 30) - swerve * 60);   // its arms swing round behind its face as it lies down
+    const lg = both(on([s * 11 + lag * 8, -13, 4]), towed(108, s * 11, 15), level(-24, -3, s * 9), bed(-12, mix(16, 9, straight), s * 11)), ft = both(mix3(mix3([tb[0] + s * 21 + flop, tb[1] - mix(24, 19, max(sit, lie)), 38 + sit * 8], [s * 25, hipY - 9, held ? -16 : 4], K), on([s * 23, -18, 20]), apart), towed(137, s * 18 + flop * .3, 7), level(-54 - s * 4, -17 + sin(t * 2 + s) * 3 * w, s * 12), bed(-50 + s * 5, 7, s * mix(17, 9, straight)));
+    boneAt([lg, ft], 14, OR); ballAt(ft, 7, PAD, 1 + C * 12);
+  }
+  const sideSeat = square(ground([-.12, 1, -.2]), ground([-.4, .2, .85])), seatAxes = square(ground([-.25, 1, -.3 - V * .3]), ground([.45, .3, .8])), backAxes = square(turn([0, 1, -.15]), turn([-.5, 0, .85])), hugAxes = axes(-.28 + w * .05, lag * .5 - offer * .2), lieAxes = square(ground([-ux, .15, -uz]), ground([0, .75, .65]));
+  const sideAxes = square(ground([ax, .45, az]), ground([0, .35, .95]));
+  const bedAxes = square(ground([1, .25, 0]), ground([0, .3, .95]));
+  const headAxis = i => mix3(mix3(mix3(mix3(mix3(mix3(hugAxes[i], lieAxes[i], D), sideAxes[i], C), bedAxes[i], flat), seatAxes[i], S), backAxes[i], K), sideSeat[i], upright);
+  const crown = both(on([-2 + lag * 4, 30, 4]), towed(56, -4, 25), level(45, 5, 2), bed(80, 26, 0));
+  toyHead(crown, D + C + flat + S + K + aside < .01 ? hugAxes : square(headAxis(1), headAxis(2)));
+
+  // arms: both hug, one lets go to tap
+  for (const s of [-1, 1]) {
+    const sh = add(chest, [s * 13.5, 3, 3]), hold = max(0, s * pet.hand);   // one hand tows, the other swings
+    const loose = mix3(add(hip, [s * 22, 3, 4 + sin(t + (s > 0 ? PI : 0)) * 13 * w]), [s * 12, 6 + max(0, -cos(t)) * 12, 27 - sin(t) * 18], R), wave = add(hip, [s * mix(42, 30, sit), mix(24 - s * lurch * 12, -12, sit), 8]);   // dizzy: out for balance, then propped on the ground
+    // setting the toy aside, his arm goes behind its back, clear of its face. The other hand waits until the toy is out of the way
+    const hug = mix3(on(mix3([mix(s * 19, 6 + s * 9, S), 9 - S * 16, 19], [sin(letGo[1] * PI) * 25 - 12, 0, -20], s > 0 ? letGo[1] : 0)), mix3(loose, grip, hold), D);
+    const far = C * max(ease((s * sin(pet.yaw) - .12) / .25), ease(-front * 2));   // hidden: the arm behind the toy, or both when he walks away
+    const over = add(mid, ground([s * 11 * cos(pet.yaw) + sin(pet.yaw) * 3, 3 + jog, (front > 0 ? mix(21, -16, far) : 21) * front]));
+    const wrap = onto(over);
+    // waking: stretch with the yawn, one hand scratches his head, then both take the toy
+    const idleHand = mix3(add(wave, [s * yawn * 9, yawn * 92, 0]), add(head, [25 + (still ? 0 : sin(A * 28) * 5), 15 + (still ? 0 : cos(A * 28) * 4), 8]), s > 0 ? itch : 0), busyHand = mix3(idleHand, onto(s > 0 ? bed(62, 34, 24) : bed(38, 30, 26)), L * grasp);
+    let reachTo = mix3(mix3(mix3(hug, wrap, C), busyHand, G), s > 0 ? [55, 17, 9] : [47, 26, 26], lie);
+    reachTo = mix3(reachTo, [s * 2, mix(cycle(90, 50, .6, s > 0 ? 0 : .5), 68 + s * 7, slide), REACH], V);
+    reachTo = mix3(reachTo, add(chest, [s * 20, -22 + max(0, sin(t + (s > 0 ? PI : 0))) * 9, 7 + sin(t + (s > 0 ? PI : 0)) * 17]), K);   // arms pump as he jogs
+    reachTo = mix3(reachTo, mix3(s > 0 ? add(chest, [1, -6, 22]) : [-17, 20, 24], add(head, [s * 6.5, -5, 30]), hush), min(Q, s > 0 ? laid : letGo[0]));   // one hand on his chest and one on his knee, or both over his mouth
+    const mine = s === paw ? reach : s < 0 ? guide : 0;
+    if (mine > 0) {
+      const spot = unturn([SPOT[0] + wind * (paw > 0 ? 4 : 16) - (paw < 0 && !got ? mine * (1 - mine) * 90 : 0) - cam.shift, -SPOT[1] + wind * (paw > 0 ? -20 : 14) - cam.pivot * cos(PITCH), 30]);
+      reachTo = mix3(reachTo, paw ? add(spot, [0, cam.pivot, 0]) : onto(wrist), mine);
+    }
+    const [el, end] = bend(sh, reachTo, 27 + mine * cross * 5.5, 27 + mine * cross * 5.5, mix3([s * (1 - .55 * C * (1 - reach)) * (1 - V), -.5 - V, -.2], [s * .5, .2, -1], R)), face = view(head)[2], behind = (D > .3 ? face + 3 : crown[2] > face ? (crown[2] + face) / 2 : crown[2] - 1) - (view(el)[2] + view(end)[2]) / 2;   // left click: this arm goes between his face and the toy's head
+    const up = mine ? mine * ((paw < 1 ? mix(behind, 60, pet.hold) : 60) - 130 * pet.hold * ease((-sin(pet.yaw) - .35) / .3)) : 0;
+    const near = max(C, s === side ? (1 - D) * (1 - K) * ease((sin(pet.yaw) - .55) / .3) : 0);   // this arm lies over the toy in one piece
+    limb([sh, el, end], [9.6, 7.6, 6], 45 * near * (1 - far) * (1 - mine) - 70 * far, s === side ? up - 45 * (1 - lie) * (1 - D) * (1 - C) * (1 - G) * (1 - mine) * (1 - near) * (1 - V) * (1 - K) * (1 - Q) + 46 * near * (1 - C) * (1 - mine) + 6 * C - 70 * far : up + 6 - 70 * far);
+    if (hush > .5) ballAt(add(view(end), [0, -1.5, 0]), 8.4, '#dba883', 8);   // a soft shade, so his hands show against his face
+    hand(el, end, s, s < 0 && guide ? mix(9, 45 - view(end)[2], guide) : 9 + up + (s > 0 ? cross * 10 : 0) + D * hold * 8 + 46 * near * (1 - C) - 70 * far);
+  }
+
+  if (S > .01) {   // the vine: it moves past him, he stays on the pointer
+    const foot0 = -pet.high / cos(PITCH), on = (y, x = 0) => { const q = view([0, y, REACH]); return [SPOT[0] + x, q[1], q[2] - 4 - 40 * (1 - V)]; }, size = y => S * ease((235 - y) / 50);   // thin at the top
+    for (let y = foot0; y < 235; y += 8) { const a = on(y), b = on(y + 8); part(a[2], () => line([a, b], 5 * size(y) + .01, VINE)); }
+    for (let i = 1; i < 9; i++) {
+      const n = Math.floor((pet.rope + foot0) / 46) + i, y = n * 46 - pet.rope, s = n % 2 ? 1 : -1, k = size(y) * ease((y - foot0) / 20), a = on(y), b = on(y + 6 * k, s * 15 * k);
+      part(a[2] - (s > 0 ? 70 : 1), () => { g.fillStyle = VINE; g.beginPath(); g.moveTo(a[0], -a[1]); g.quadraticCurveTo(a[0] + s * 3 * k, -a[1] - 13 * k, b[0], -b[1]); g.quadraticCurveTo(a[0] + s * 11 * k, -a[1] + 5 * k, a[0], -a[1]); g.fill(); });
+    }
+  }
+
+  const SZ = {small: .7, medium: 1, large: 1.4}[settings.size] || 1;   // size scales around SPOT, so the click point stays exact
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, W * DPR, H * DPR);
+  g.setTransform(DPR * SZ, 0, 0, DPR * SZ, (ROOT[0] + SPOT[0] * (1 - SZ)) * DPR, (ROOT[1] + SPOT[1] * (1 - SZ)) * DPR);
+  g.fillStyle = 'rgba(47,59,37,.13)'; g.beginPath(); g.ellipse(-2 - lie * 2 + R * 12 * sin(pet.yaw) + S * cam.shift, mix(4, 3, lie) + pet.high, mix(34, 53, C) + lie * 8 - bob + R * 14 * Math.abs(sin(pet.yaw)), 9, 0, 0, 7); g.fill();
+  if (S > .02) { g.beginPath(); g.ellipse(-90, 3 + pet.high, S * 40, S * 9, 0, 0, 7); g.fill(); }
+  if (upright > .02) { g.beginPath(); g.ellipse(view(tb)[0], 4 - laid * 18, upright * 36, upright * 9, 0, 0, 7); g.fill(); }
+  if (flat > .02) { g.beginPath(); g.ellipse(8 + round + swerve * 30 + upright * 70, -4 - swerve * 7, flat * 82, flat * 12, 0, 0, 7); g.fill(); }
+  if (D > .02) { const q = ground([ux * (120 + R * 16) * D, 0, uz * (120 + R * 16) * D]); g.beginPath(); g.ellipse(q[0] + swing, -q[1] + 5, D * (24 + 34 * Math.abs(ux)), D * (11 + 9 * Math.abs(uz)), 0, 0, 7); g.fill(); }
+  if (pet.wheel) {   // the loading ring goes through the click point and touches the ground under his feet
+    const r = hypot(SPOT[0], SPOT[1] + 62) * K, a = still ? -1 : clock * 5.2;
+    g.lineWidth = 9 * K; g.lineCap = 'round';
+    for (const [col, turn] of [['#c9d6bd', 7], [ORD, 2]]) { g.strokeStyle = col; g.beginPath(); g.arc(0, 2 - r, r, a, a + turn); g.stroke(); }
+  }
+  parts.sort((a, b) => a[0] - b[0]).forEach(p => p[1]());
+  if (!desktop && T > .16 && T < .46) drawBurst(g, ...SPOT, (T - .16) / .3);   // little burst where he hits
+  if (!desktop && reach < .1 && lie * (1 - E) < .5) { g.fillStyle = '#fff'; g.beginPath(); g.arc(...SPOT, 5, 0, 7); g.fill(); g.fillStyle = ORD; g.beginPath(); g.arc(...SPOT, 3.2, 0, 7); g.fill(); }
+  drawDesktopBurst?.();
+  if (lie > .9 && E < .5) for (let i = 0; i < 3; i++) {
+    const z = still ? (i + .5) / 3 : (clock * .3 + i / 3) % 1;
+    g.globalAlpha = sin(z * PI); g.fillStyle = '#4a5a3a'; g.font = `700 ${11 + z * 12}px system-ui`; g.fillText('z', 30 + z * 24 + sin(z * 6) * 3, -80 - z * 44); g.globalAlpha = 1;
+  }
+  if (pet.say && pet.voice < VOICE) WORDS.forEach((at, i) => {   // the call leaves his mouth and curls up round the click point, or stacks up over his head when there is no room beside him
+    const u = pet.voice - at, size = (loud ? [19, 27, 46] : [19, 14, 10])[i] * (still ? 1 : ease(u / .12) * (1 + .12 * loud * sin(min(1, u / .3) * PI))), [x, y, turn] = (loud ? [[-78, -58, .1], [-108, -98, -.12], [-74, -150, -.08]] : [[-78, -62, .1], [-108, -78, 0], [-130, -96, -.1]])[i];
+    if (u <= 0) return;
+    const word = (loud ? ['OOH', 'OOH', 'AAAH!'] : ['ooh', 'ooh', 'aah…'])[i], shake = loud && !still ? sin(clock * 50 + i) * 1.2 * (u < .8) : 0;
+    g.save(); g.font = `800 ${size}px system-ui`; g.textAlign = 'center'; g.lineJoin = 'round'; g.globalAlpha = 1 - ease((pet.voice - VOICE + .3) / .3);
+    const half = g.measureText(word).width / 2 + 6;
+    g.translate(max(x, half - pet.x / SZ + SPOT[0]) + shake, max(pet.x < 100 * SZ ? [-118, -140, -172][i] : y, size + 4 - pet.y / SZ + SPOT[1])); g.rotate(turn);
+    g.lineWidth = 5; g.strokeStyle = '#fff'; g.strokeText(word, 0, 0); g.fillStyle = ORD; g.fillText(word, 0, 0); g.restore();
+  });
+  cv.style.transform = `translate(${pet.x - ROOT[0] - SPOT[0]}px,${pet.y - ROOT[1] - SPOT[1]}px)`;
+  const [gx, gy] = grab || [38, 20];
+  fileEl.style.transformOrigin = `${gx}px ${gy}px`;
+  fileEl.style.transform = `translate(${file.x}px,${file.y}px) rotate(${pet.sway * pet.hold * 28}deg)`;
+  const m = mood(T, w, pet.rest, got ? 'file' : Z < DAZED ? 'dizzy' : A > 0 && A < WOKEN ? 'wake' : pet.scroll < HANG ? pet.way > 0 ? 'climb' : 'slide' : pet.high ? 'slide' : pet.voice < VOICE ? pet.say ? loud ? 'louder' : 'softer' : 'mute' : pet.wheel > .5 ? 'load' : pet.running ? 'run' : pet.mode); if (label.textContent !== m) label.textContent = m;
+}
+</script>
+<script>
+{ // the mock-up: poses and motion only. Nothing is saved
+  const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)];
+  const X = ROOT[0] + SPOT[0], Y = ROOT[1] + SPOT[1], SIZES = {small: .7, medium: 1, large: 1.4};
+  const stage = $('.stage'), actor = $('#actor');
+  const rest = {x: X, y: Y, vx: 0, vy: 0, yaw: -.2, walk: 0, step: 0, drag: 0, carry: 0, along: 0, moving: false};
+  const stride = how => ({...rest, yaw: .66, walk: 1, step: 1, drag: +(how === 'drag'), carry: +(how === 'carry'), mode: how, trail: [-74, -51]});
+  let walking = '', left = 0, zoom = 0, then = now();
+  clock = 1;   // not in the middle of a blink
+
+  // the little pictures are the same drawing, cropped: left, top, width, height round his feet
+  const CROPS = {hug: [-86, -136, 118, 148], walk: [-108, -138, 225, 150], drag: [-148, -138, 225, 150], carry: [-110, -138, 225, 150]};
+  for (const c of all('[data-pic]')) {
+    const how = c.dataset.pic, [x, y, w, h] = CROPS[how], k = +(c.dataset.zoom || 1);
+    Object.assign(pet, how === 'hug' ? rest : stride(how === 'walk' ? 'hug' : how)); draw();
+    c.width = w * 2; c.height = h * 2;
+    c.getContext('2d').drawImage(cv, (ROOT[0] + x) * DPR, (ROOT[1] + y) * DPR, w * DPR, h * DPR, w * (1 - k), h * 2 * (1 - k), w * 2 * k, h * 2 * k);
+  }
+  Object.assign(pet, rest, {mode: 'hug'}); goal.x = X; goal.y = Y;
+  drawDesktopBurst = () => { if (!still && pet.tap > .16 && pet.tap < .46) drawBurst(g, ...SPOT, (pet.tap - .16) / .3); };
+
+  function paint(dt) {
+    const w = stage.clientWidth, h = stage.clientHeight, tall = min(h / 205, w / 190), wide = min(tall, w / (pet.call > .5 ? 400 : 340));   // step back a little when the toy is stretched out or he calls
+    const want = mix(tall, wide, max(pet.drag, pet.carry, pet.call)) * SIZES[$('[name=size]:checked').value];
+    zoom = still || !zoom ? want : mix(zoom, want, 1 - Math.exp(-dt * 9));
+    actor.style.transform = `scale(${zoom}) translateX(${mix(mix(20, 46, pet.drag), 0, pet.carry)}px)`;
+    draw();
+  }
+  function step() {
+    const n = now(), dt = min(.04, max(.001, n - then)); then = n;
+    if ((left -= dt) > 0) { goal.x = X + 13; goal.y = Y + 9; pet.mode = walking; pet.moving = true; idle = 0; } else { goal.x = X; goal.y = Y; if (pet.voice >= VOICE) idle = min(idle, 1); }
+    update(dt); pet.x = X; pet.y = Y;   // he walks on the spot
+    paint(dt); requestAnimationFrame(step);
+  }
+  function show(how) {   // play a walk, or stop with ''
+    walking = how; left = how ? 3.6 : 0; pet.voice = 9;
+    if (still) { Object.assign(pet, how ? stride(how) : rest, {walk: 0}); paint(0); }
+    else if (how) { pet.along = 0; if (pet.drag < .1) pet.trail = [-74, -51]; }
+  }
+  for (const b of all('.walk input')) b.parentElement.addEventListener('pointerenter', () => show(b.value));   // see a walk without switching it
+  addEventListener('change', ({target: {name, value, checked}}) => {
+    if (name === 'walk') show(checked ? value : '');
+    if (name === 'point' || name === 'size' || name === 'volume') show('');
+    if (name === 'point' && !still) startTap();
+    if (name === 'volume' && checked && !still) startVoice(1);
+  });
+  addEventListener('click', e => { $('#note').textContent = e.target.closest('[data-note]')?.dataset.note || ''; });
+  // themes: the strip on top and the settings sheet show the same choice
+  addEventListener('change', ({target: {name, value}}) => { if (name === 'look' || name === 'theme') { document.documentElement.dataset.theme = value; for (const r of all('[name=look],[name=theme]')) r.checked = r.value === value; } });
+  const sheet = $('#settings');
+  for (const b of all('[data-settings]')) b.onclick = () => sheet.showModal();   // Esc closes it and the focus goes back, both built in
+  $('#back').onclick = () => sheet.close(); sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
+  $('.apps').onclick = ({target: b}) => {   // sample apps only
+    if (b.matches('.browse')) $('#browse-note').textContent = 'The Windows file picker opens here.';
+    if (!b.matches('.add,.remove')) return;
+    const row = b.parentElement, add = b.matches('.add'); $(add ? '#chosen' : '#others').append(row); row.querySelector(add ? '.remove' : '.add').focus();
+    $('#names').textContent = all('#chosen .pickrow span').map(n => n.textContent).join(', ') || 'No apps chosen';
+  };
+  $('#check').onclick = () => { $('#update').textContent = 'You have the newest version.'; };
+  if (still) new ResizeObserver(() => paint(0)).observe(stage); else step();
+}
+</script>
+</html>

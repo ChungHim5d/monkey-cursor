@@ -39,7 +39,7 @@ def _boxes():
     from playwright.sync_api import sync_playwright
     _PLAY = sync_playwright().start()
     b = _PLAY.chromium.launch()
-    pg = b.new_page(viewport={"width": 920, "height": 940})
+    pg = b.new_page(viewport={"width": 960, "height": 640})
     pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
     pg.wait_for_timeout(150)
     out = {}
@@ -47,14 +47,14 @@ def _boxes():
     def box(key, loc):
         r = loc.bounding_box()
         out[key] = (r["x"], r["y"], r["width"], r["height"])
-    box("ptr-dot", pg.locator("label.tile", has=pg.locator("#ptr-dot")))
-    box("ptr-normal", pg.locator("label.tile", has=pg.locator("#ptr-normal")))
-    box("size-small", pg.locator("label.tile", has=pg.locator("#size-small")))
-    box("size-medium", pg.locator("label.tile", has=pg.locator("#size-medium")))
-    box("size-large", pg.locator("label.tile", has=pg.locator("#size-large")))
-    box("walk-hug", pg.locator("label.tile", has=pg.locator("#walk-hug")))
-    box("walk-drag", pg.locator("label.tile", has=pg.locator("#walk-drag")))
-    box("walk-carry", pg.locator("label.tile", has=pg.locator("#walk-carry")))
+    box("ptr-dot", pg.locator(".point label", has=pg.locator("#ptr-dot")))
+    box("ptr-normal", pg.locator(".point label", has=pg.locator("#ptr-normal")))
+    box("size-small", pg.locator(".size label", has=pg.locator("#size-small")))
+    box("size-medium", pg.locator(".size label", has=pg.locator("#size-medium")))
+    box("size-large", pg.locator(".size label", has=pg.locator("#size-large")))
+    box("walk-hug", pg.locator(".walk label", has=pg.locator("#walk-hug")))
+    box("walk-drag", pg.locator(".walk label", has=pg.locator("#walk-drag")))
+    box("walk-carry", pg.locator(".walk label", has=pg.locator("#walk-carry")))
     box("volume", pg.locator("label.row", has=pg.locator("#volume")))
     box("volume-sw", pg.locator("#volume"))
     box("walk-hug-sw", pg.locator("#walk-hug"))
@@ -66,6 +66,7 @@ def _boxes():
     box("ptr-dot-sw", pg.locator("#ptr-dot"))
     box("ptr-normal-sw", pg.locator("#ptr-normal"))
     box("close", pg.locator("#close"))
+    box("settings", pg.locator("#open-settings"))
     _BOXES = out
     b.close()
     return out
@@ -243,21 +244,24 @@ def check_window():
 
 
 def check_short():
-    log("== short screen (MC_MAX_HEIGHT=600): window fits, the wheel reaches Volume, X stays put ==")
+    log("== small screen (MC_MAX_HEIGHT=400): 16:9 kept, layout scrolls instead of clipping, Volume reachable, X stays put ==")
     from playwright.sync_api import sync_playwright
     stop_playwright()
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        pg = b.new_page(viewport={"width": 920, "height": 600})
+        pg = b.new_page(viewport={"width": 711, "height": 400})
         pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
-        pg.eval_on_selector(".panes", "e => e.scrollTop = e.scrollHeight")
-        sw = pg.locator("#volume").bounding_box()
+        pg.wait_for_timeout(150)
+        scrolls = pg.evaluate("(() => { const m = document.querySelector('main'); return m.scrollHeight > m.clientHeight; })()")
         x_btn = pg.locator("#close").bounding_box()
+        pg.eval_on_selector("main", "e => e.scrollTop = e.scrollHeight")
+        vol = pg.locator("#volume").bounding_box()
+        x_after = pg.locator("#close").bounding_box()
         b.close()
     dt.park()
     tmp = tempfile.mkdtemp(prefix="mc-set-")
     env = settings_files(tmp)
-    p = dt.Punch("set-short", env={**env, "MC_MAX_HEIGHT": "600"})
+    p = dt.Punch("set-short", env={**env, "MC_MAX_HEIGHT": "400"})
     ok = True
     try:
         if not dt.start_replace(p):
@@ -265,19 +269,20 @@ def check_short():
         hwnd, _, _ = open_settings_from_tray(p)
         time.sleep(0.6)
         x, y, w, h, dpr = client_rect(hwnd)
-        good = abs(h / dpr - 600) <= 1
+        lw, lh = w / dpr, h / dpr
+        good = abs(lh - 400) <= 1.5 and abs(lw - 400 * 16 / 9) <= 1.5 and scrolls and vol is not None and 0 <= vol["y"] and vol["y"] + vol["height"] <= 400 and x_btn["y"] >= 0 and x_btn["y"] + x_btn["height"] <= 400
         ok = ok and good
-        log(("PASS" if good else "FAIL") + f" window client={w}x{h} physical at dpr {dpr} -> {h / dpr:.0f} logical high")
+        log(("PASS" if good else "FAIL") + f" window client={w}x{h} physical at dpr {dpr} -> {lw:.0f}x{lh:.0f} logical (16:9 kept); page scrolls={scrolls}; scrolled Volume in view={vol and round(vol['y'])}..{vol and round(vol['y'] + vol['height'])}; header X still in view={x_after == x_btn}")
         shot_window(hwnd).save(ROOT / "reports" / "settings-short-top.png")
         dt.set_cursor(x + w // 2, y + h // 2)
         time.sleep(0.3)
-        for _ in range(6):
+        for _ in range(10):
             ev = (dt.Input * 1)(dt.Input(0, dt.MouseInput(data=(-120) & 0xFFFFFFFF, flags=0x0800)))
             user32.SendInput(1, ev, ctypes.sizeof(dt.Input))
             time.sleep(0.1)
         time.sleep(0.6)
         shot_window(hwnd).save(ROOT / "reports" / "settings-short-scrolled.png")
-        click_at((int(x + (sw["x"] + sw["width"] / 2) * dpr), int(y + (sw["y"] + sw["height"] / 2) * dpr)))
+        click_at((int(x + (vol["x"] + vol["width"] / 2) * dpr), int(y + (vol["y"] + vol["height"] / 2) * dpr)))
         time.sleep(0.4)
         good = read_settings(env["MC_SETTINGS"]).get("volume") == "0"
         ok = ok and good
@@ -428,7 +433,7 @@ def check_blocked():
         b = pw.chromium.launch()
         seen = {}
         for blocked in (False, True):
-            pg = b.new_page(viewport={"width": 920, "height": 940})
+            pg = b.new_page(viewport={"width": 960, "height": 640})
             pg.add_init_script("window.__TAURI__ = {core: {invoke: () => Promise.resolve(JSON.stringify({pointer: 'dot', size: 'medium', "
                                "walks: {drag: true, carry: true, hug: true}, volume: true, blocked: %s}))}};" % str(blocked).lower())
             pg.goto((ROOT / "desktop" / "app" / "src" / "settings.html").as_uri())
@@ -515,7 +520,7 @@ def check_single():
 
 
 def check_shots():
-    log("== shots: settings window screenshots light and dark, compared with docs/app-design.html ==")
+    log("== shots: main window and settings sheet in light and dark, compared with docs/app-design-v2.html ==")
     stop_playwright()
     dt.park()
     ok = True
@@ -534,58 +539,73 @@ def check_shots():
             img.save(path)
             x, y, w, h, dpr = client_rect(hwnd)
             px = img.load()
-            bg = px[int(img.width * .5), int(img.height * .5)]
+            bg = px[int(img.width * .04), int(img.height * .3)]   # plain page background, clear of Punch
             want_dark = theme == "dark"
             is_dark = max(bg) < 90
-            # orange heading "My pointer" pixels present in pick colour
+            # orange heading letters ("Pointer", "Size", ...) present in pick colour
             pick = (242, 154, 69) if want_dark else (189, 82, 16)
             n_pick = sum(1 for j in range(0, img.height, 2) for i in range(0, img.width, 2)
                          if max(abs(a - b) for a, b in zip(px[i, j], pick)) <= 20)
             good = (is_dark == want_dark) and n_pick > 300
+            # the gear opens the settings sheet over the main screen
+            click_control(hwnd, "settings")
+            time.sleep(0.6)
+            img2 = shot_window(hwnd)
+            img2.save(ROOT / "reports" / f"settings-sheet-{theme}.png")
+            px2 = img2.load()
+            sheet_bg = px2[int(img2.width * .5), int(img2.height * .5)]
+            good = good and (max(sheet_bg) < 90) == want_dark and img2.tobytes() != img.tobytes()
             ok = ok and good
-            log(("PASS" if good else "FAIL") + f" {theme}: saved {path} ({img.width}x{img.height}) card_bg={bg} dark={is_dark} pick-coloured samples={n_pick}")
+            log(("PASS" if good else "FAIL") + f" {theme}: saved {path} and settings-sheet-{theme}.png ({img.width}x{img.height}) card_bg={bg} dark={is_dark} pick-coloured samples={n_pick} sheet_bg={sheet_bg}")
         finally:
             p.close(); dt.restore_cursors(); shutil.rmtree(tmp, ignore_errors=True)
-    # compare styles/markup against the approved design with Playwright
+    # compare styles/markup against the approved v2 design with Playwright
+    stop_playwright()
     from playwright.sync_api import sync_playwright
-    design = (ROOT / "docs" / "app-design.html").as_uri()
+    design = (ROOT / "docs" / "app-design-v2.html").as_uri()
     ours = (ROOT / "desktop" / "app" / "src" / "settings.html").as_uri()
     with sync_playwright() as pw:
         b = pw.chromium.launch()
         for theme in ("light", "dark"):
-            pd = b.new_page(viewport={"width": 1120, "height": 1000}, color_scheme=theme)
+            pd = b.new_page(viewport={"width": 960, "height": 640}, color_scheme=theme)
             pd.goto(design); pd.wait_for_timeout(150)
             if theme == "dark":
-                pd.locator("#look-dark").check(); pd.wait_for_timeout(100)
-            po = b.new_page(viewport={"width": 920, "height": 940}, color_scheme=theme)
-            po.goto(ours + f"?theme={theme}"); po.wait_for_timeout(150)
-            # texts kept / left out
-            dtext = pd.locator(".settings").inner_text()
-            otext = po.locator(".settings").inner_text()
-            kept = ["My pointer", "Red dot", "My normal pointer", "Size", "Small", "Medium", "Large", "Walks", "Hug", "Drag", "Carry",
-                    "Volume reactions", "Switch one on! Until then he hugs his toy.", "Chunky"]
-            missing = [t for t in kept if t in dtext and t not in otext and t != "Chunky"]
-            left_out = [t for t in ("Playing a full-screen game", "Full-screen video", "Screen sharing") if t in otext]
-            # computed style comparison of the same elements
+                pd.locator(".review label:has(input[value=dark])").click(); pd.wait_for_timeout(100)
+            po = b.new_page(viewport={"width": 960, "height": 640}, color_scheme=theme)
+            po.goto(ours + f"?theme={theme}"); po.wait_for_timeout(250)
+            # texts kept
+            dtext = pd.locator("main").inner_text() + " " + pd.locator("dialog").evaluate("d => d.textContent")
+            otext = po.locator("main").inner_text()
+            po.locator("#open-settings").click(); po.wait_for_timeout(200)
+            otext += " " + po.locator("#settings").inner_text()
+            kept = ["Pointer", "Red dot", "My normal pointer", "Size", "Small", "Medium", "Large", "Walks", "Hug", "Drag", "Carry",
+                    "Pick any", "Volume reactions", "Start with the computer", "Use my normal pointer when", "Presenting",
+                    "Using apps I choose", "On battery saver", "Typing", "Theme", "Light", "Dark", "Screenshots",
+                    "Show Punch in screenshots and recordings", "Updates", "Check for updates",
+                    "Check for updates when Monkey Cursor starts"]
+            missing = [x for x in kept if x not in otext]
+            left_out = [x for x in ("Customise", "Auto-pause", "See it in light or dark") if x in otext]
+            # computed style comparison of the same elements (settings sheet open in both)
+            pd.locator("[data-settings]").first.click(); pd.wait_for_timeout(250)
             js = """() => {
               const pick = s => document.querySelector(s);
-              const cs = e => { const c = getComputedStyle(e); return [c.backgroundColor, c.color, c.fontFamily, c.fontSize, c.fontWeight, c.borderRadius, c.paddingTop, c.paddingLeft, c.gap].join('|'); };
+              const cs = e => { if (!e) return null; const c = getComputedStyle(e); return [c.backgroundColor, c.color, c.fontFamily, c.fontSize, c.fontWeight, c.borderRadius, c.paddingTop, c.paddingLeft, c.gap].join('|'); };
               return {
-                app: cs(pick('.settings')), title: cs(pick('.settings .title')), h3: cs(pick('.settings h3')),
-                tile: cs(pick('.settings .tile')), row: cs(pick('.settings .row')), sw: cs(pick('.settings [role=switch]')),
-                swBefore: (() => { const c = getComputedStyle(pick('.settings [role=switch]'), '::before'); return [c.width, c.height, c.borderRadius, c.backgroundColor].join('|'); })(),
-                radio: cs(pick('.settings [type=radio]')), tiles: cs(pick('.settings .tiles')),
-                ways: cs(pick('.settings .ways')), pane: cs(pick('.settings .panes')),
+                header: cs(pick('header')), panel: cs(pick('.panel')), point: cs(pick('.point .opts label')),
+                size: cs(pick('.size .opts label')), walk: cs(pick('.walk .opts label')), more: cs(pick('.more .row')),
+                sw: cs(pick('[role=switch]')),
+                swBefore: (() => { const c = getComputedStyle(pick('[role=switch]'), '::before'); return [c.width, c.height, c.borderRadius, c.backgroundColor].join('|'); })(),
+                h3: cs(pick('dialog h3')), sheetTop: cs(pick('.sheet-top')), sheet: cs(pick('.sheet')),
+                theme: cs(pick('.themes label')), swatch: cs(pick('.swatch')), pill: cs(pick('.pill')),
+                row: cs(pick('.sheet .row')), dialog: cs(pick('dialog')),
               };
             }"""
             d = pd.evaluate(js)
             o = po.evaluate(js)
-            diff = [k for k in d if k != "app" and d[k] != o[k]]
-            # app differs only by filling the window (radius 0, no shadow, width)
-            app_ok = o["app"].split("|")[:4] == d["app"].split("|")[:4]  # bg, color, font, size
-            good = not missing and not left_out and not diff and app_ok
+            diff = [k for k in d if d[k] != o[k]]
+            good = not missing and not left_out and not diff
             ok = ok and good
-            log(("PASS" if good else "FAIL") + f" design compare {theme}: kept texts missing={missing}, left-out texts present={left_out}, style diffs={diff[:3]}, app colours/font match={app_ok}")
+            log(("PASS" if good else "FAIL") + f" design compare {theme}: kept texts missing={missing}, left-out texts present={left_out}, style diffs={diff[:3]}")
             if diff:
                 for k in diff[:6]:
                     log(f"   {k}: design={d[k]!r} app={o[k]!r}")
@@ -593,13 +613,12 @@ def check_shots():
     return ok
 
 
-
 def tile_picked(img, hwnd, key):
     """Read the picked (pick-coloured) border of a tile on the settings window screenshot."""
     dpr = client_rect(hwnd)[4]
     bx, by, bw, bh = _boxes()[key]
-    # allow a few px for small webview font-metric differences; find the pick-coloured top border
-    c = max((color_near(img, bx + bw / 2, by + dy, dpr, 0) for dy in [k * .5 for k in range(-16, 20)]), key=lambda c: c[0] - c[2])
+    # the tile's own 3px top border (the tile above it, in the stacked Pointer choices, must not be read)
+    c = max((color_near(img, bx + bw / 2, by + dy, dpr, 0) for dy in (0.5, 1, 1.5, 2, 2.5)), key=lambda c: c[0] - c[2])
     return is_orange(c), c
 
 
@@ -869,7 +888,7 @@ def check_clicks():
         log(("PASS" if good else "FAIL") + f" click Volume reactions over settings: on {vol0} -> on {vol1}, saved={read_settings(path).get('volume')}")
         # Punch is drawn on screen over the settings window and follows the pointer there
         cx, cy, cw, ch, dpr = client_rect(hwnd)
-        spot = (int(cx + 760 * dpr), int(cy + 580 * dpr))   # empty right-hand area of the window
+        spot = (int(cx + 840 * dpr), int(cy + 240 * dpr))   # empty right-hand side of the stage
         dt.set_cursor(*spot)
         bb, fur, img = None, 0, None
         end = time.perf_counter() + 4.0
@@ -968,7 +987,8 @@ def check_persist():
             click_control(hwnd, "volume"); time.sleep(0.4)
             saved = read_settings(path)
             good = saved == {"pointer": "dot", "size": "medium", "walk.drag": "1", "walk.carry": "1", "walk.hug": "1", "volume": "1",
-                             "when.battery": "1", "when.video": "1", "when.present": "1", "show.captures": "1", "when.typing": "0"} and dt.cursor_state() == "replaced"
+                             "when.battery": "1", "when.video": "1", "when.present": "1", "show.captures": "1", "when.typing": "0",
+                             "update.auto": "1"} and dt.cursor_state() == "replaced"
             ok = ok and good
             log(("PASS" if good else "FAIL") + f" switched back and saved={saved} cursor={dt.cursor_state()}")
     finally:
