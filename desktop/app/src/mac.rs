@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.19 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.20 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -462,7 +462,7 @@ fn low_power_mode() -> Option<bool> {
     if info.respondsToSelector(objc2::sel!(isLowPowerModeEnabled)) {
         Some(info.isLowPowerModeEnabled()) // macOS 12 and newer
     } else {
-        None
+        Some(false) // older macOS has no Low Power Mode; not an unknown reading
     }
 }
 
@@ -1227,6 +1227,12 @@ mod tests {
         let b = Settings::DEFAULT;
         assert_eq!(rules_decide(&b, Some("finder.app"), Some(true), Some(false)), Some(true));
         assert_eq!(rules_decide(&b, Some("finder.app"), None, Some(false)), None);
+    }
+
+    #[test]
+    fn low_power_mode_reading_is_always_available() {
+        // macOS 11 and older report false, never "cannot tell", so other rules can still clear
+        assert!(low_power_mode().is_some());
     }
 
     #[test]

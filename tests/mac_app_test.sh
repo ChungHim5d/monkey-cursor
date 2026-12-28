@@ -262,6 +262,10 @@ if [ ! -f "$AGENT" ]; then say "PASS setting start-off: Login Item plist removed
 press 790 22
 setting dark 695 206 theme=dark
 setting light 538 206 theme=light
+setting present-off 395 192 when.present=false
+setting present-on 395 192 when.present=true
+setting power-off 395 271 when.battery=false
+setting power-on 395 271 when.battery=true
 setting captures-off 560 325 show.captures=false
 setting captures-on 560 325 show.captures=true
 setting update-auto-off 560 464 update.auto=false
