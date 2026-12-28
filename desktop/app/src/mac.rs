@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.20 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.3.0 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.

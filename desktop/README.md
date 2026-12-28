@@ -276,7 +276,7 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.20)
+## Mac test build (1.3.0)
 
 Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, settings),
 `app/src/mac_pointer.rs` (red dot and its safety) and `app/src/mac.js` (page side).

@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.2.8-c95a12" alt="Version 1.2.8"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.3.0-c95a12" alt="Version 1.3.0"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-24C8DB" alt="Built with Rust and Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-3f7d3a" alt="Licence: MIT"></a>
@@ -53,7 +53,7 @@ I made Monkey Cursor for fun and to learn. The code and drawings here are my pro
 
 ## Install
 
-1. Download `Monkey-Cursor-Setup-1.2.8.exe` from the [latest release](../../releases/latest).
+1. Download `Monkey-Cursor-Setup-1.3.0.exe` from the [latest release](../../releases/latest).
 2. Run it. It installs for your account only, with no administrator prompt.
 3. Press **Start** in the welcome window.
 

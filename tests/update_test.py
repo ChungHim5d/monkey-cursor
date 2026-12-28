@@ -1,4 +1,4 @@
-"""Version 1.2.8 settings sheet: real version beside Check for updates, update states, Download,
+"""Version 1.3.0 settings sheet: real version beside Check for updates, update states, Download,
 auto-check switch, and the Light/Dark theme (which follows Windows until one is picked).
 
 Usage: python tests/update_test.py
@@ -18,7 +18,7 @@ window.__calls = [];
 window.__pendingCheck = null;
 window.__settings = {pointer:'dot', size:'medium', walks:{drag:true,carry:true,hug:true}, volume:true,
   autostart:false, blocked:false, 'when.battery':true, 'when.present':true, captures:true, 'captures.note':'',
-  'when.typing':false, 'update.auto':true, theme:'system', version:'1.2.8', apps:[]};
+  'when.typing':false, 'update.auto':true, theme:'system', version:'1.3.0', apps:[]};
 window.__TAURI__ = {core:{invoke:(name, args) => {
   window.__calls.push([name, args || null]);
   if (name === 'get_settings') return Promise.resolve(JSON.stringify(window.__settings));
@@ -77,8 +77,8 @@ def main():
         # newer: version + Download opens the release page
         pg.locator("#check-updates").click()
         pg.wait_for_function("window.__pendingCheck !== null")
-        pg.evaluate("(() => { const r = window.__pendingCheck; window.__pendingCheck = null; r(JSON.stringify({status:'newer', version:'1.3.0'})); })()")
-        pg.wait_for_function("document.querySelector('#update-state').textContent === 'Version 1.3.0 is available.'")
+        pg.evaluate("(() => { const r = window.__pendingCheck; window.__pendingCheck = null; r(JSON.stringify({status:'newer', version:'1.4.0'})); })()")
+        pg.wait_for_function("document.querySelector('#update-state').textContent === 'Version 1.4.0 is available.'")
         out["newer"] = pg.locator("#update-state").text_content()
         out["download_shown"] = pg.locator("#download").is_visible()
         pg.locator("#download").click()
@@ -96,7 +96,7 @@ def main():
         calls = pg.evaluate("window.__calls")
         out["saved_off"] = ["set_setting", {"key": "update.auto", "value": "false"}] in calls
         # setting update.auto false is shown as off; missing field defaults on
-        pg.evaluate("(() => { window.__settings['update.auto'] = false; window.__settings.version = '1.2.8'; })()")
+        pg.evaluate("(() => { window.__settings['update.auto'] = false; window.__settings.version = '1.3.0'; })()")
         pg.wait_for_timeout(1100)
         out["auto_off_shown"] = not pg.locator("#update-auto").is_checked()
         pg.evaluate("(() => { delete window.__settings['update.auto']; })()")
@@ -145,11 +145,11 @@ def main():
                                                  and ["set_setting", {"key": "theme", "value": saved}] in pg.evaluate("window.__calls"))
             pg.close()
         b.close()
-    good = (out["version"] == "Version 1.2.8" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
+    good = (out["version"] == "Version 1.3.0" and out["dialog_closed_first"] and out["dialog_opened"] and out["version_beside_check"]
             and out["auto_on"] and out["download_hidden_initial"]
             and out["checking"] == "Checking…" and out["disabled_while_checking"]
             and out["newest"] == "You have the newest version." and out["download_hidden_newest"] and out["enabled_after"]
-            and out["newer"] == "Version 1.3.0 is available." and out["download_shown"] and out["download_called"]
+            and out["newer"] == "Version 1.4.0 is available." and out["download_shown"] and out["download_called"]
             and out["error"] == "Could not check. Try again later." and out["saved_off"]
             and out["auto_off_shown"] and out["auto_missing_on"]
             and out["follows_dark"] and out["dialog_still_dark"] and out["pick_light"] and out["pick_dark"]
