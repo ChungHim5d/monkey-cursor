@@ -1,11 +1,11 @@
-# Monkey Cursor on Mac: tester guide (1.2.17 test build)
+# Monkey Cursor on Mac: tester guide (1.2.18 test build)
 
 This is an unsigned test build. It is not signed or notarised by Apple, so macOS will warn
 the first time. You start with your normal pointer; the red dot is a choice in Settings.
 
 ## Open the app (unsigned)
 
-1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.17-universal.dmg`, open it and
+1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.18-universal.dmg`, open it and
    drag **Monkey Cursor** to Applications.
 2. Double-click it. macOS blocks it; click **Done**. Then open **System Settings → Privacy &
    Security**, scroll down to the message about Monkey Cursor, click **Open Anyway** and
@@ -27,12 +27,18 @@ or Force Quit **monkey-cursor** with Command + Option + Esc. macOS then shows th
    comes back by itself when you leave it.
 5. **Way out:** with the red dot on, try Pause, Quit, the shortcut and Force Quit. The normal
    pointer comes straight back each time.
-6. **Settings:** pointer, size, walks, volume reactions and theme take effect and stay after
-   reopening.
+6. **Settings:** pointer, size, walks, volume reactions, theme, start with the computer,
+   screenshots and updates take effect and stay after reopening. Punch's overlay hides while
+   the Settings window is open so he does not cover its controls; the page previews him instead.
+7. **Screenshots off:** Settings → turn off **Show Punch in screenshots and recordings**. Take a
+   screenshot (try Cmd+Shift+3 and Cmd+Shift+5). Punch and the red dot should be missing from
+   the picture but both still on screen; turn it back on and both should return. This only
+   keeps pictures tidy, not a security feature. Screen recordings were not tested; say if
+   they differ.
 
 Send your Mac model, macOS version and `~/Library/Logs/MonkeyCursor.log` (Finder → Go → Go to
 Folder). It holds start, stop, error, frame rate and pointer shape lines: no mouse positions
 or personal details.
 
-Not in this build: pausing for certain apps, hiding Punch from screenshots, start at login,
-loading animation, update install.
+Not in this build: pausing for certain apps, loading animation, update install. Start with
+the computer adds a Login Item for you; check that Punch opens at your next login.

@@ -15,6 +15,7 @@ use std::cell::RefCell;
 use std::ffi::{c_int, c_void};
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::*};
 
 use core_foundation::base::{CFRelease, TCFType};
 use core_foundation::boolean::CFBoolean;
@@ -25,7 +26,7 @@ use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSBackingStoreType, NSBitmapImageRep, NSColor, NSCursor, NSDeviceRGBColorSpace, NSImage, NSImageScaling,
     NSImageView, NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowOcclusionState,
-    NSWindowStyleMask,
+    NSWindowSharingType, NSWindowStyleMask,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
 
@@ -50,6 +51,26 @@ enum Look {
 
 /// The pointer window never changes size; the hot spot is always at its centre.
 const SIDE: f64 = 128.0;
+
+/// "Show Punch in screenshots and recordings": when off, every pointer window is left out of
+/// captures too. Kept here so windows made later (after a fallback, Pause or Resume) follow it.
+static IN_CAPTURES: AtomicBool = AtomicBool::new(true);
+
+fn capture_sharing() -> NSWindowSharingType {
+    if IN_CAPTURES.load(SeqCst) { NSWindowSharingType::ReadOnly } else { NSWindowSharingType::None }
+}
+
+/// Called when the setting changes: updates the pointer window now, if there is one.
+pub fn capture(show: bool) {
+    IN_CAPTURES.store(show, SeqCst);
+    STATE.with(|s| {
+        if let Ok(state) = s.try_borrow() {
+            if let Some(shown) = state.shown.as_ref() {
+                shown.window.setSharingType(capture_sharing());
+            }
+        }
+    });
+}
 
 struct Shown {
     window: Retained<NSWindow>,
@@ -207,6 +228,8 @@ fn apply(shown: &mut Shown) -> bool {
         shown.view.setImage(Some(image));
     }
     if look != shown.look {
+        // also covers the dot and every copied cursor shape (I-beam, hand, resize)
+        shown.window.setSharingType(capture_sharing());
         let (image, size) = match (look, image) {
             (Look::Copy { w, h, .. }, Some(image)) => (image, NSSize::new(w, h)),
             _ => match dot_image() {
@@ -281,6 +304,7 @@ fn make_window(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSImageVi
         window.setHasShadow(false);
         window.setIgnoresMouseEvents(true);
         window.setLevel(NSScreenSaverWindowLevel + 1); // above Punch
+        window.setSharingType(capture_sharing());
         // it sits under the pointer: it must never choose the cursor itself
         window.disableCursorRects();
         window.setCollectionBehavior(
@@ -448,5 +472,19 @@ pub fn watch() {
             }
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_setting_decides_pointer_window_sharing() {
+        IN_CAPTURES.store(true, SeqCst);
+        assert_eq!(capture_sharing(), NSWindowSharingType::ReadOnly);
+        IN_CAPTURES.store(false, SeqCst);
+        assert_eq!(capture_sharing(), NSWindowSharingType::None);
+        IN_CAPTURES.store(true, SeqCst);
     }
 }

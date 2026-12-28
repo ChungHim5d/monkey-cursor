@@ -276,7 +276,7 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.17)
+## Mac test build (1.2.18)
 
 Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, settings),
 `app/src/mac_pointer.rs` (red dot and its safety) and `app/src/mac.js` (page side).
@@ -290,6 +290,17 @@ Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, sett
 - macOS does not let anyone hide its cursor over the Dock: there the normal pointer shows and
   the dot returns on leaving.
 - After a crash or force quit macOS shows the cursor; a frozen app is killed by a second copy of the program (`--watch`).
+- **Show Punch in screenshots and recordings** off sets `sharingType` to None on Punch's window
+  and on the red dot pointer window (macOS draws the dot as a window; Windows' dot is the
+  system cursor). Both stay visible on screen. On again restores ReadOnly at once, including
+  pointer windows made later and every copied cursor shape. Only this app's windows are
+  affected; it keeps pictures tidy and is not a security or privacy feature. Verified only
+  with `screencapture -x`; other capture tools and recordings are not verified.
+- While the Settings window is open Punch's overlay is hidden so he does not cover the sheet
+  controls; the Settings page shows its own live preview. Closing Settings brings him back.
+- **Start with the computer** writes `~/Library/LaunchAgents/com.monkeycursor.app.plist`;
+  **Check for updates when Monkey Cursor starts** asks GitHub once at startup and shows a
+  Download / Later dialog when a newer release exists.
 
 Build (needs a Mac with Rust; one universal DMG, ad-hoc signing only):
 

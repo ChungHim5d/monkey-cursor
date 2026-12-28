@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.17 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.18 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -538,7 +538,8 @@ fn update_thread() {
     }
 }
 
-// ---- show Punch in screenshots and recordings: only his own overlay is ever hidden ----
+// ---- show Punch in screenshots and recordings: his overlay and the red dot pointer window ----
+// Only this app's two windows are hidden; both stay visible on screen.
 fn apply_captures(app: &AppHandle, show: bool) {
     if let Some(win) = app.get_webview_window("main") {
         if let Ok(ptr) = win.ns_window() {
@@ -546,6 +547,7 @@ fn apply_captures(app: &AppHandle, show: bool) {
             w.setSharingType(if show { NSWindowSharingType::ReadOnly } else { NSWindowSharingType::None });
         }
     }
+    pointer::capture(show);
     log(&format!("captures: show={show}"));
 }
 
@@ -623,6 +625,10 @@ fn open_settings(app: &AppHandle) {
         Ok(window) => {
             let _ = window.set_zoom(0.9); // as on Windows
             let _ = window.set_focus();
+            // Punch would cover the sheet controls as he follows the pointer; the page shows him instead
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.hide();
+            }
             log("settings opened");
         }
         Err(e) => log(&format!("settings window failed: {e}")),
@@ -668,7 +674,9 @@ fn set_paused(app: &AppHandle, paused: bool) {
             let _ = win.eval(&js);
             let _ = win.hide();
         } else {
-            let _ = win.show();
+            if app.get_webview_window("settings").is_none() {
+                let _ = win.show(); // not over the settings window, which shows its own live preview
+            }
             let _ = win.eval(&js);
         }
     }
@@ -874,11 +882,19 @@ pub fn run() {
         }
     };
 
-    app.run(|_app, event| {
-        if matches!(event, RunEvent::Exit) {
+    app.run(|app, event| match event {
+        RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "settings" => {
+            if !PAUSED.load(SeqCst) {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                }
+            }
+        }
+        RunEvent::Exit => {
             pointer::restore();
             log("closing");
         }
+        _ => {}
     });
 }
 

@@ -102,6 +102,24 @@ case "centre":  // <png>: the orange centre of the dot against the pointer, from
     let off = hypot(sx / n / scale - p.x, sy / n / scale - p.y)
     print(String(format: "orange_pixels=%.0f centre_off=%.2f points", n, off))
     exit(off <= 1.5 ? 0 : 1)
+case "orange", "dark":  // <png> <x> <y> <w> <h>: count orange (dot/toy) or dark (copied cursor) pixels in a screen-point rectangle
+    let image = NSBitmapImageRep(data: FileManager.default.contents(atPath: a[1])!)!
+    let scale = Double(image.pixelsWide) / screen.width
+    let (x0, y0, w, h) = (Double(a[2])!, Double(a[3])!, Double(a[4])!, Double(a[5])!)
+    let dark = a[0] == "dark"
+    var n = 0
+    for y in max(0, Int(y0 * scale))..<min(image.pixelsHigh, Int((y0 + h) * scale)) {
+        for x in max(0, Int(x0 * scale))..<min(image.pixelsWide, Int((x0 + w) * scale)) {
+            guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+            let (r, g, b) = (c.redComponent, c.greenComponent, c.blueComponent)
+            if dark {
+                if r < 0.35 && g < 0.35 && b < 0.35 { n += 1 }
+            } else if r > 0.6 && g > 0.2 && g < 0.5 && b < 0.25 {
+                n += 1
+            }
+        }
+    }
+    print(n)
 case "watch":  // <pid> <seconds>: every few ms, is the system cursor showing, is the dot there
     let pid = Int(a[1])!
     var samples = 0, two = 0, none = 0
