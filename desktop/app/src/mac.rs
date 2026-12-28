@@ -1150,9 +1150,9 @@ mod tests {
         s.set("update.auto", "false");
         assert_eq!(Settings::from_file(&s.to_file()), s);
         let j = s.to_json();
-        assert!(j.contains("\"captures\":false,\"captures.note\":\"\",\"update.auto\":false"), "{j}");
+        assert!(j.contains("\"captures\":false,\"captures.note\":\"\",\"when.typing\":false,\"update.auto\":false"), "{j}");
         let j = Settings::DEFAULT.to_json();
-        assert!(j.contains("\"captures\":true,\"captures.note\":\"\",\"update.auto\":true"), "{j}");
+        assert!(j.contains("\"captures\":true,\"captures.note\":\"\",\"when.typing\":false,\"update.auto\":true"), "{j}");
     }
 
     #[test]
