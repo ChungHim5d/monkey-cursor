@@ -1,11 +1,11 @@
-# Monkey Cursor on Mac: tester guide (1.2.18 test build)
+# Monkey Cursor on Mac: tester guide (1.2.19 test build)
 
 This is an unsigned test build. It is not signed or notarised by Apple, so macOS will warn
 the first time. You start with your normal pointer; the red dot is a choice in Settings.
 
 ## Open the app (unsigned)
 
-1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.18-universal.dmg`, open it and
+1. Quit any older Monkey Cursor. Download `Monkey-Cursor-1.2.19-universal.dmg`, open it and
    drag **Monkey Cursor** to Applications.
 2. Double-click it. macOS blocks it; click **Done**. Then open **System Settings → Privacy &
    Security**, scroll down to the message about Monkey Cursor, click **Open Anyway** and
@@ -35,6 +35,13 @@ or Force Quit **monkey-cursor** with Command + Option + Esc. macOS then shows th
    the picture but both still on screen; turn it back on and both should return. This only
    keeps pictures tidy, not a security feature. Screen recordings were not tested; say if
    they differ.
+8. **Use my normal pointer when…:** open Settings → **Using apps I choose**, pick a running app
+   from "Open now" or browse for a `.app`. Bring that app to the front: the normal pointer
+   should show and Punch pause; switch to another app: the red dot and Punch should return
+   after about a second. In a Keynote or PowerPoint slide show the same should happen
+   automatically (not tested on this build). Turn on Low Power Mode in System Settings →
+   Battery: Punch should pause with the normal pointer and resume when it is turned off.
+   Typing is not offered on Mac.
 
 Send your Mac model, macOS version and `~/Library/Logs/MonkeyCursor.log` (Finder → Go → Go to
 Folder). It holds start, stop, error, frame rate and pointer shape lines: no mouse positions

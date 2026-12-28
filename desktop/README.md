@@ -276,7 +276,7 @@ dialog: **Download** opens the release page, **Later** closes it.
 this user's Run entry. Uninstalling closes Punch, restores the pointer and removes that entry;
 saved settings in `%APPDATA%\MonkeyCursor` are kept.
 
-## Mac test build (1.2.18)
+## Mac test build (1.2.19)
 
 Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, settings),
 `app/src/mac_pointer.rs` (red dot and its safety) and `app/src/mac.js` (page side).
@@ -301,6 +301,18 @@ Mac code: `app/src/mac.rs` (windows, native following, mouse, volume, menu, sett
 - **Start with the computer** writes `~/Library/LaunchAgents/com.monkeycursor.app.plist`;
   **Check for updates when Monkey Cursor starts** asks GitHub once at startup and shows a
   Download / Later dialog when a newer release exists.
+- **Use my normal pointer when…**: a matching rule shows the normal pointer and pauses Punch
+  (red dot off, overlay hidden; the tray icon shows paused). It resumes about 1 s after all
+  rules end, never while a mouse button is held. Manual Pause is kept: if Pause was chosen,
+  Punch stays paused after the rule ends until Resume. Uncertain readings change nothing.
+  - **Presenting** (on): Keynote or PowerPoint has an on-screen window covering a whole
+    display (its slide show). Full-screen editing of the same app also matches. Uses only the
+    window list; the Keynote/PowerPoint case is not verified on this build.
+  - **Using apps I choose**: the front app's `.app` name matches a chosen bundle; running apps
+    come from `NSWorkspace`, and Browse picks `.app` bundles.
+  - **Low Power Mode** (on): `NSProcessInfo.isLowPowerModeEnabled` (macOS 12 and newer).
+  - **Typing** is left out on Mac: noticing keys in other apps needs Input Monitoring or
+    Accessibility permission, which this build does not ask for. Keystrokes are never read.
 
 Build (needs a Mac with Rust; one universal DMG, ad-hoc signing only):
 

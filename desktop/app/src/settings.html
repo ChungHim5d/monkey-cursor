@@ -732,7 +732,7 @@ function draw() {
 
   // ---- "Using apps I choose": the programs open right now, from the app ----
   let apps = [], drawn = '';
-  const short = a => a.replace(/\.exe$/, '');
+  const short = a => a.replace(/\.(exe|app)$/, '');
   const pickRow = (name, verb, key) => {
     const row = document.createElement('div'), text = document.createElement('span'), button = document.createElement('button');
     row.className = 'pickrow'; text.textContent = short(name); button.type = 'button'; button.textContent = verb;

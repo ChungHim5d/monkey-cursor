@@ -1,4 +1,4 @@
-// macOS code for Monkey Cursor (1.2.18 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.2.19 test build): windows, mouse, volume, menu, settings.
 //
 // Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
 // screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
@@ -11,9 +11,14 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
+use core_foundation::array::CFArray;
+use core_foundation::base::TCFType;
+use core_foundation::number::{CFNumber, CFNumberRef};
+use core_foundation::string::CFString;
+use objc2::runtime::NSObjectProtocol;
 use objc2_app_kit::{
-    NSColor, NSEvent, NSEventMask, NSScreenSaverWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior, NSWindowSharingType,
-    NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
+    NSApplicationActivationPolicy, NSColor, NSEvent, NSEventMask, NSRunningApplication, NSScreenSaverWindowLevel, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowSharingType, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_foundation::{
     NSActivityOptions, NSNotification, NSOperationQueue, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer,
@@ -39,6 +44,8 @@ extern "C" {
     fn CGMainDisplayID() -> u32;
     fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
     fn CGDisplayModeGetRefreshRate(mode: *mut c_void) -> f64;
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
+    fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
 }
 
 #[repr(C)]
@@ -60,7 +67,9 @@ struct CGRect {
     size: CGSize,
 }
 static INPUT: Mutex<VecDeque<(i8, (f64, f64))>> = Mutex::new(VecDeque::new());
-static PAUSED: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false); // manual or a rule: normal pointer, overlay hidden
+static USER_PAUSED: AtomicBool = AtomicBool::new(false); // the menu's own Pause
+static AUTO_PAUSED: AtomicBool = AtomicBool::new(false); // a "Use my normal pointer when…" rule matches
 static ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0)); // top-left of all displays together
 static HOTKEYS: AtomicU8 = AtomicU8::new(0); // which quit shortcuts registered
 static CLICKED: AtomicU64 = AtomicU64::new(0); // when a button last went down, ms since start
@@ -84,11 +93,17 @@ struct Settings {
     theme: u8, // 0 follows the system, 1 light, 2 dark
     in_captures: bool, // show Punch in screenshots and recordings
     update_auto: bool, // check for a newer release when Monkey Cursor starts
+    when_battery: bool, // macOS Low Power Mode
+    when_present: bool, // Keynote or PowerPoint slide show
+    apps: Vec<String>, // "Using apps I choose": lower-case .app names
 }
 
 impl Settings {
     // the normal pointer until the red dot has been tried on real Macs
-    const DEFAULT: Settings = Settings { pointer_dot: false, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, theme: 0, in_captures: true, update_auto: true };
+    const DEFAULT: Settings = Settings {
+        pointer_dot: false, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, theme: 0,
+        in_captures: true, update_auto: true, when_battery: true, when_present: true, apps: Vec::new(),
+    };
 
     fn set(&mut self, key: &str, value: &str) {
         let flag = match value { "1" | "true" | "on" => Some(true), "0" | "false" | "off" => Some(false), _ => None };
@@ -105,6 +120,9 @@ impl Settings {
             ("theme", "dark") => self.theme = 2,
             ("show.captures", _) => if let Some(b) = flag { self.in_captures = b },
             ("update.auto", _) => if let Some(b) = flag { self.update_auto = b },
+            ("when.battery", _) => if let Some(b) = flag { self.when_battery = b },
+            ("when.present", _) => if let Some(b) = flag { self.when_present = b },
+            ("app", _) => add_app(&mut self.apps, value),
             _ => {}
         }
     }
@@ -114,11 +132,15 @@ impl Settings {
     fn theme_name(&self) -> &'static str { ["system", "light", "dark"][usize::from(self.theme.min(2))] }
 
     fn to_file(&self) -> String {
-        format!(
-            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ntheme={}\nshow.captures={}\nupdate.auto={}\n",
+        let mut text = format!(
+            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ntheme={}\nshow.captures={}\nupdate.auto={}\nwhen.battery={}\nwhen.present={}\n",
             self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name(),
-            self.in_captures, self.update_auto
-        )
+            self.in_captures, self.update_auto, self.when_battery, self.when_present
+        );
+        for app in &self.apps {
+            text.push_str(&format!("app={app}\n"));
+        }
+        text
     }
 
     fn from_file(text: &str) -> Settings {
@@ -130,10 +152,12 @@ impl Settings {
     }
 
     fn to_json(&self) -> String {
+        let apps: Vec<String> = self.apps.iter().map(|a| format!("\"{a}\"")).collect();
         format!(
-            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":false,\"captures\":{},\"captures.note\":\"\",\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[]}}",
+            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":false,\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"\",\"when.typing\":false,\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[{}]}}",
             self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, autostart(),
-            self.in_captures, self.update_auto, self.theme_name(), env!("CARGO_PKG_VERSION")
+            self.when_battery, self.when_present, self.in_captures, self.update_auto, self.theme_name(), env!("CARGO_PKG_VERSION"),
+            apps.join(",")
         )
     }
 }
@@ -347,6 +371,151 @@ fn volume_loop(app: AppHandle) {
     }
 }
 
+// ---- "Use my normal pointer when…": a match behaves like Pause ----
+// Reads only the front app's name, Low Power Mode, and whether Keynote or PowerPoint has a
+// window covering a whole display. Never keystrokes, window titles or the screen.
+const RULES_POLL_MS: u64 = 200;
+const RESUME_AFTER: Duration = Duration::from_secs(1);
+const KEYNOTE_BUNDLE: &str = "com.apple.iWork.Keynote";
+const POWERPOINT_BUNDLE: &str = "com.microsoft.Powerpoint";
+
+fn add_app(apps: &mut Vec<String>, name: &str) {
+    let name = name.trim().to_lowercase();
+    let ok = name.ends_with(".app") && name.len() <= 100 && apps.len() < 50
+        && !name.chars().any(|c| c.is_control() || "/\\\":".contains(c));
+    if ok && !apps.contains(&name) {
+        apps.push(name);
+    }
+}
+
+fn app_file_name(app: &NSRunningApplication) -> Option<String> {
+    if let Some(name) = app.bundleURL().and_then(|u| u.lastPathComponent()) {
+        let name = name.to_string().to_lowercase();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    app.localizedName().map(|n| format!("{}.app", n.to_string().to_lowercase()))
+}
+
+fn active_displays() -> Vec<(f64, f64, f64, f64)> {
+    let mut ids = [0u32; 16];
+    let mut count = 0u32;
+    unsafe {
+        if CGGetActiveDisplayList(16, ids.as_mut_ptr(), &mut count) != 0 {
+            count = 0;
+        }
+        ids[..count as usize].iter().map(|&id| {
+            let r = CGDisplayBounds(id);
+            (r.origin.x, r.origin.y, r.size.width, r.size.height)
+        }).collect()
+    }
+}
+
+fn cf_number(dict: *const c_void, key: &str) -> Option<f64> {
+    if dict.is_null() {
+        return None;
+    }
+    let key = CFString::new(key);
+    let value = unsafe { CFDictionaryGetValue(dict, key.as_concrete_TypeRef() as *const c_void) };
+    if value.is_null() {
+        None
+    } else {
+        unsafe { CFNumber::wrap_under_get_rule(value as CFNumberRef) }.to_f64()
+    }
+}
+
+fn fills_any_display(x: f64, y: f64, w: f64, h: f64, displays: &[(f64, f64, f64, f64)]) -> bool {
+    displays.iter().any(|&(dx, dy, dw, dh)| x <= dx + 1.0 && y <= dy + 1.0 && x + w >= dx + dw - 1.0 && y + h >= dy + dh - 1.0)
+}
+
+/// Some(true): an on-screen window of this app fills a whole display (Keynote/PowerPoint slide show).
+fn slideshow_fills_display(pid: i32) -> Option<bool> {
+    let ptr = unsafe { CGWindowListCopyWindowInfo(1, 0) }; // kCGWindowListOptionOnScreenOnly
+    if ptr.is_null() {
+        return None;
+    }
+    let list = unsafe { CFArray::<*const c_void>::wrap_under_create_rule(ptr as _) };
+    let displays = active_displays();
+    let mut found = false;
+    for w in list.get_all_values() {
+        if cf_number(w, "kCGWindowOwnerPID").map(|p| p as i32) != Some(pid) {
+            continue;
+        }
+        let bounds = {
+            let key = CFString::new("kCGWindowBounds");
+            unsafe { CFDictionaryGetValue(w, key.as_concrete_TypeRef() as *const c_void) }
+        };
+        let (Some(x), Some(y), Some(wd), Some(ht)) = (
+            cf_number(bounds, "X"), cf_number(bounds, "Y"), cf_number(bounds, "Width"), cf_number(bounds, "Height"),
+        ) else { continue };
+        if fills_any_display(x, y, wd, ht, &displays) {
+            found = true;
+            break;
+        }
+    }
+    Some(found)
+}
+
+fn low_power_mode() -> Option<bool> {
+    let info = NSProcessInfo::processInfo();
+    if info.respondsToSelector(objc2::sel!(isLowPowerModeEnabled)) {
+        Some(info.isLowPowerModeEnabled()) // macOS 12 and newer
+    } else {
+        None
+    }
+}
+
+/// Some(true): a switched-on rule matches. Some(false): none does. None: cannot tell (no change).
+fn rules_decide(s: &Settings, front: Option<&str>, low_power: Option<bool>, slideshow: Option<bool>) -> Option<bool> {
+    let mut unknown = false;
+    if !s.apps.is_empty() {
+        match front {
+            Some(name) if s.apps.iter().any(|a| a == name) => return Some(true),
+            Some(_) => {}
+            None => unknown = true,
+        }
+    }
+    if s.when_battery {
+        match low_power {
+            Some(true) => return Some(true),
+            Some(false) => {}
+            None => unknown = true,
+        }
+    }
+    if s.when_present {
+        match slideshow {
+            Some(true) => return Some(true),
+            Some(false) => {}
+            None => unknown = true,
+        }
+    }
+    (!unknown).then_some(false)
+}
+
+fn rules_match(s: &Settings) -> Option<bool> {
+    let workspace = NSWorkspace::sharedWorkspace();
+    let front_app = workspace.frontmostApplication();
+    let front = front_app.as_ref().and_then(|a| app_file_name(a));
+    let low_power = if s.when_battery { low_power_mode() } else { Some(false) };
+    let slideshow = if s.when_present {
+        match front_app.as_ref() {
+            None => None,
+            Some(app) => {
+                let bundle = app.bundleIdentifier().map(|b| b.to_string());
+                if bundle.as_deref() == Some(KEYNOTE_BUNDLE) || bundle.as_deref() == Some(POWERPOINT_BUNDLE) {
+                    slideshow_fills_display(app.processIdentifier())
+                } else {
+                    Some(false)
+                }
+            }
+        }
+    } else {
+        Some(false)
+    };
+    rules_decide(s, front.as_deref(), low_power, slideshow)
+}
+
 // ---- the native refresh timer: moves Punch's window and the pointer window, not JavaScript ----
 /// The same easing index.html uses for a mouse: fast while clicking, gentle otherwise.
 fn follow_step(at: (f64, f64), to: (f64, f64), dt: f64, clicking: bool) -> (f64, f64) {
@@ -367,7 +536,7 @@ fn refresh_rate() -> f64 {
     }
 }
 
-fn start_timer(win: WebviewWindow) {
+fn start_timer(win: WebviewWindow, app: AppHandle) {
     let hz = refresh_rate();
     let Ok(ptr) = win.ns_window() else {
         log("no overlay window to move");
@@ -377,18 +546,39 @@ fn start_timer(win: WebviewWindow) {
     let punch: &'static NSWindow = unsafe { &*(ptr as *const NSWindow) };
     let at = std::cell::Cell::new(None::<(f64, f64)>);
     let last = std::cell::Cell::new(Instant::now());
+    let rule_wanted = std::cell::Cell::new(false);
+    let rule_last = std::cell::Cell::new(Instant::now());
+    let rule_check = std::cell::Cell::new(Instant::now() - Duration::from_secs(1));
     let block = RcBlock::new(move |_: std::ptr::NonNull<NSTimer>| {
         let gap = last.replace(Instant::now()).elapsed().as_secs_f64();
         if gap > 1.0 {
             log(&format!("held up for {gap:.1} s"));
         }
         let dt = gap.min(0.05);
+        let pressed = NSEvent::pressedMouseButtons() != 0;
+        // "Use my normal pointer when…" every 200 ms; swapped only between mouse presses
+        let now = Instant::now();
+        if now.duration_since(rule_check.get()) >= Duration::from_millis(RULES_POLL_MS) {
+            rule_check.set(now);
+            match rules_match(&current_settings()) {
+                Some(true) => {
+                    rule_wanted.set(true);
+                    rule_last.set(now);
+                }
+                Some(false) if now.duration_since(rule_last.get()) >= RESUME_AFTER => rule_wanted.set(false),
+                _ => {}
+            }
+            if rule_wanted.get() != AUTO_PAUSED.load(SeqCst) && !pressed {
+                AUTO_PAUSED.store(rule_wanted.get(), SeqCst);
+                log(if rule_wanted.get() { "rules: match; normal pointer" } else { "rules: clear" });
+                apply_pause(&app);
+            }
+        }
         let paused = PAUSED.load(SeqCst);
         if pointer::hook("crash") {
             // the test build only: a real bad memory write on the main thread
             unsafe { ptr::write_volatile(16 as *mut u8, 0) };
         }
-        let pressed = NSEvent::pressedMouseButtons() != 0;
         pointer::frame(!paused && current_settings().pointer_dot, NSEvent::mouseLocation(), hz, pressed);
         if paused {
             return;
@@ -565,7 +755,11 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
     let (before, after) = {
         let mut s = SETTINGS.lock().unwrap_or_else(|e| e.into_inner());
         let before = s.clone();
-        s.set(&key, &value);
+        match key.as_str() {
+            "app.add" => add_app(&mut s.apps, &value),
+            "app.remove" => s.apps.retain(|a| *a != value),
+            _ => s.set(&key, &value),
+        }
         (before, s.clone())
     };
     if after != before {
@@ -585,7 +779,14 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
 
 #[tauri::command]
 fn open_apps() -> Vec<String> {
-    Vec::new()
+    let mut apps: Vec<String> = NSWorkspace::sharedWorkspace().runningApplications().iter()
+        .filter(|a| a.activationPolicy() == NSApplicationActivationPolicy::Regular)
+        .filter_map(|a| app_file_name(&a))
+        .filter(|n| n != "monkey cursor.app")
+        .collect();
+    apps.sort();
+    apps.dedup();
+    apps
 }
 
 #[tauri::command]
@@ -605,9 +806,15 @@ fn open_settings(app: &AppHandle) {
         let _ = window.set_focus();
         return;
     }
-    // the "Use my normal pointer when…" rows are Windows-only
+    // Typing needs Input Monitoring/Accessibility on macOS, so that row is left out;
+    // the other rows use Mac wording and the .app chooser.
     let mut script = String::from(
-        "addEventListener('DOMContentLoaded',()=>{const s=document.createElement('style');s.textContent='section[aria-labelledby=h-normal]{display:none!important}';document.head.appendChild(s)});",
+        "addEventListener('DOMContentLoaded',()=>{\n\
+        const s=document.createElement('style');s.textContent='label:has(#when-typing){display:none!important}';document.head.appendChild(s);\n\
+        const p=document.querySelector('#when-present')?.closest('label')?.querySelector('small');if(p)p.textContent='A Keynote or PowerPoint slide show.';\n\
+        const b=document.querySelector('#when-battery')?.closest('label')?.querySelector('span');if(b)b.textContent='Low Power Mode';\n\
+        const f=document.querySelector('#apps-browse');if(f)f.accept='.app';\n\
+        });",
     );
     let theme = current_settings().theme;
     if theme != 0 {
@@ -659,6 +866,11 @@ fn tray_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<Wry>> {
     Menu::with_items(app, &[&toggle, &settings, &quit, &sep, &ver])
 }
 
+/// The only way in and out of pause, for the menu and the rules alike.
+fn apply_pause(app: &AppHandle) {
+    set_paused(app, USER_PAUSED.load(SeqCst) || AUTO_PAUSED.load(SeqCst));
+}
+
 fn set_paused(app: &AppHandle, paused: bool) {
     PAUSED.store(paused, SeqCst);
     if paused {
@@ -682,7 +894,7 @@ fn set_paused(app: &AppHandle, paused: bool) {
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(tray_image(paused)));
-        if let Ok(menu) = tray_menu(app, paused) {
+        if let Ok(menu) = tray_menu(app, USER_PAUSED.load(SeqCst)) {
             let _ = tray.set_menu(Some(menu));
         }
     }
@@ -842,7 +1054,7 @@ pub fn run() {
             install_hotkeys();
             install_mouse_monitor();
             if let Some(win) = app.get_webview_window("main") {
-                start_timer(win);
+                start_timer(win, app.handle().clone());
             }
             if std::env::args().any(|a| a == "--settings") {
                 open_settings(app.handle());
@@ -853,7 +1065,10 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Monkey Cursor")
                 .on_menu_event(|app, event| match event.id().as_ref() {
-                    "toggle-pause" => set_paused(app, !PAUSED.load(SeqCst)),
+                    "toggle-pause" => {
+                        USER_PAUSED.fetch_xor(true, SeqCst);
+                        apply_pause(app);
+                    }
                     "settings" => open_settings(app),
                     "quit" => {
                         log("quit from the menu");
@@ -979,4 +1194,63 @@ mod tests {
         assert_eq!(quit_label(2), "Quit (⌃⌘⇧M)");
         assert_eq!(quit_label(3), "Quit (⌃⌥⇧M or ⌃⌘⇧M)");
     }
+    #[test]
+    fn mac_apps_are_app_bundles_only() {
+        let mut apps = Vec::new();
+        add_app(&mut apps, " TextEdit.app ");
+        add_app(&mut apps, "textedit.app");
+        add_app(&mut apps, "notepad.exe");
+        add_app(&mut apps, "bad/name.app");
+        assert_eq!(apps, vec!["textedit.app".to_string()]);
+    }
+
+    #[test]
+    fn rules_decide_matches_and_waits_on_unknowns() {
+        let mut s = Settings::DEFAULT;
+        assert_eq!(rules_decide(&s, Some("finder.app"), Some(false), Some(false)), Some(false));
+        // Low Power Mode on by default; off here so apps and presenting are tested alone
+        s.when_battery = false;
+        assert_eq!(rules_decide(&s, Some("finder.app"), Some(false), Some(false)), Some(false));
+        // chosen app matches; another app does not
+        s.apps = vec!["textedit.app".into()];
+        assert_eq!(rules_decide(&s, Some("textedit.app"), Some(false), Some(false)), Some(true));
+        assert_eq!(rules_decide(&s, Some("finder.app"), Some(false), Some(false)), Some(false));
+        // cannot tell what is in front: no change
+        assert_eq!(rules_decide(&s, None, Some(false), Some(false)), None);
+        // presenting rule (default on): Keynote/PowerPoint slide show
+        let mut p = Settings::DEFAULT;
+        p.when_battery = false;
+        assert_eq!(rules_decide(&p, Some("keynote.app"), Some(false), Some(true)), Some(true));
+        assert_eq!(rules_decide(&p, Some("keynote.app"), Some(false), Some(false)), Some(false));
+        assert_eq!(rules_decide(&p, Some("keynote.app"), Some(false), None), None);
+        // low power mode on matches; unknown low power with a rule on is no change
+        let b = Settings::DEFAULT;
+        assert_eq!(rules_decide(&b, Some("finder.app"), Some(true), Some(false)), Some(true));
+        assert_eq!(rules_decide(&b, Some("finder.app"), None, Some(false)), None);
+    }
+
+    #[test]
+    fn full_display_window_matches_its_display_only() {
+        let displays = [(0.0, 0.0, 1920.0, 1080.0), (-1280.0, -200.0, 1280.0, 1024.0)];
+        assert!(fills_any_display(0.0, 0.0, 1920.0, 1080.0, &displays));
+        assert!(fills_any_display(-1280.0, -200.0, 1280.0, 1024.0, &displays));
+        assert!(!fills_any_display(100.0, 100.0, 1200.0, 800.0, &displays));
+    }
+
+    #[test]
+    fn settings_round_trip_keeps_rules_and_apps() {
+        let mut s = Settings::DEFAULT;
+        s.set("when.battery", "false");
+        s.set("when.present", "0");
+        s.set("app", "TextEdit.app");
+        let back = Settings::from_file(&s.to_file());
+        assert_eq!(back, s);
+        assert!(!back.when_battery && !back.when_present);
+        assert_eq!(back.apps, vec!["textedit.app".to_string()]);
+        let j = back.to_json();
+        assert!(j.contains("\"when.battery\":false,\"when.present\":false"), "{j}");
+        assert!(j.contains("\"when.typing\":false"), "{j}");
+        assert!(j.contains("\"apps\":[\"textedit.app\"]"), "{j}");
+    }
+
 }

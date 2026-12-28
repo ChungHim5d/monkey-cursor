@@ -8,7 +8,7 @@ set -u
 DMG="$1"; OUT="$2"; HOOKS_BIN="$3"; PART="$4"; mkdir -p "$OUT"; RESULT="$OUT/result.txt"; : > "$RESULT"
 APP="/Applications/Monkey Cursor.app"; LOG="$HOME/Library/Logs/MonkeyCursor.log"
 SETTINGS="$HOME/Library/Application Support/MonkeyCursor/settings.txt"
-case "$PART" in look|cursors|safety|captures) ;; *) echo "FAIL unknown part $PART"; exit 1 ;; esac
+case "$PART" in look|cursors|safety|captures|rules) ;; *) echo "FAIL unknown part $PART"; exit 1 ;; esac
 say() { echo "$*" | tee -a "$RESULT"; }
 pid() { pgrep -f 'MacOS/monkey-cursor($| --settings)' | head -1; }
 count() { pgrep -f 'MacOS/monkey-cursor($| --settings)' | wc -l | tr -d ' '; }
@@ -342,6 +342,45 @@ open -a TextEdit; sleep 1; "$P" moveto $TX $TY; sleep 1
 screencapture -x "$OUT/cap-off-recreated-copy.png"
 d=$("$P" dark "$OUT/cap-off-recreated-copy.png" $((TX - 16)) $((TY - 16)) 32 32)
 if [ "$d" -eq 0 ] && tail -5 "$LOG" | grep -q "pointer drawn: Copy"; then say "PASS capture OFF: copied cursor in the recreated window also left out (dark_pixels=$d)"; else say "FAIL capture OFF recreated copy: dark_pixels=$d log=$(tail -2 "$LOG" | tr '\n' ' ')"; fi
+killall TextEdit 2>/dev/null
+fi
+
+if [ "$PART" = rules ]; then
+# ---- "Use my normal pointer when…": rules pause Punch and bring the normal pointer ----
+cleanup; sleep 2; mkdir -p "$(dirname "$SETTINGS")"
+printf '%s\n' '{\rtf1\ansi\fs48 plain text plain text\par}' > "$OUT/rules.rtf"
+open -a TextEdit "$OUT/rules.rtf"; sleep 6
+printf 'pointer=dot\nwhen.battery=false\nwhen.present=false\napp=textedit.app\n' > "$SETTINGS"
+"$P" move 0 0; open "$APP"; sleep 7
+open -a TextEdit; sleep 2
+i=0; while [ "$(state)" != "visible=1 dot=0" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i+1)); done
+w="$("$P" window "Monkey Cursor")"
+if [ "$(state)" = "visible=1 dot=0" ] && [ -z "$w" ]; then say "PASS rule app: TextEdit in front pauses Punch and shows the normal pointer"; else say "FAIL rule app: $(state) window=$w"; fi
+open -a Finder; sleep 2
+i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i+1)); done
+w="$("$P" window "Monkey Cursor")"
+if [ "$(state)" = "visible=0 dot=1" ] && echo "$w" | grep -q " 640 "; then say "PASS rule app: leaving TextEdit resumes Punch with the red dot"; else say "FAIL rule app clear: $(state) window=$w"; fi
+open -a TextEdit; sleep 2
+i=0; while [ "$(state)" != "visible=1 dot=0" ] && [ $i -lt 20 ]; do sleep 0.5; i=$((i+1)); done
+if "$P" menu "$(pid)" 40 "$OUT/rules-menu-pause.png"; then sleep 1; else say "FAIL rule manual: tray menu could not be clicked"; fi
+open -a Finder; sleep 3
+if [ "$(state)" = "visible=1 dot=0" ]; then say "PASS rule manual Pause kept after the rule ended"; else say "FAIL rule manual Pause: $(state)"; fi
+if "$P" menu "$(pid)" 40 "$OUT/rules-menu-resume.png"; then sleep 1; else say "FAIL rule resume: tray menu could not be clicked"; fi
+i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i+1)); done
+if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS rule manual Resume brings the red dot back"; else say "FAIL rule manual Resume: $(state)"; fi
+printf 'pointer=dot\nwhen.battery=true\nwhen.present=false\n' > "$SETTINGS"
+cleanup; sleep 2; open "$APP"; sleep 7
+if sudo -n pmset -a lowpowermode 1 2>/dev/null; then
+  sleep 2
+  i=0; while [ "$(state)" != "visible=1 dot=0" ] && [ $i -lt 16 ]; do sleep 0.5; i=$((i+1)); done
+  if [ "$(state)" = "visible=1 dot=0" ]; then say "PASS rule Low Power Mode on: normal pointer, Punch paused"; else say "FAIL rule Low Power Mode on: $(state)"; fi
+  sudo -n pmset -a lowpowermode 0 2>/dev/null; sleep 3
+  i=0; while [ "$(state)" != "visible=0 dot=1" ] && [ $i -lt 24 ]; do sleep 0.5; i=$((i+1)); done
+  if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS rule Low Power Mode off: red dot back"; else say "FAIL rule Low Power Mode off: $(state)"; fi
+else
+  say "NOT VERIFIED Low Power Mode rule: this runner cannot switch Low Power Mode on"
+fi
+say "NOT VERIFIED presenting rule: Keynote and PowerPoint are not on this runner"
 killall TextEdit 2>/dev/null
 fi
 

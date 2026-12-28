@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  DMG: desktop/dist/Monkey-Cursor-1.2.18-universal.dmg
+  DMG: desktop/dist/Monkey-Cursor-1.2.19-universal.dmg
 
 jobs:
   build:
@@ -53,7 +53,7 @@ jobs:
           key: ${{ steps.dmg.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-test-1.2.18
+          name: mac-test-1.2.19
           path: ${{ env.DMG }}
 
   test:
@@ -62,7 +62,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15-intel, macos-15]
-        part: [look, cursors, safety, captures]
+        part: [look, cursors, safety, captures, rules]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
