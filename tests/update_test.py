@@ -74,11 +74,11 @@ def main():
         out["newest"] = pg.locator("#update-state").text_content()
         out["download_hidden_newest"] = not pg.locator("#download").is_visible()
         out["enabled_after"] = not pg.locator("#check-updates").is_disabled()
-        # newer: version + Download opens the release page
+        # newer (above 1.4.0): version + Download opens the release page
         pg.locator("#check-updates").click()
         pg.wait_for_function("window.__pendingCheck !== null")
-        pg.evaluate("(() => { const r = window.__pendingCheck; window.__pendingCheck = null; r(JSON.stringify({status:'newer', version:'1.4.0'})); })()")
-        pg.wait_for_function("document.querySelector('#update-state').textContent === 'Version 1.4.0 is available.'")
+        pg.evaluate("(() => { const r = window.__pendingCheck; window.__pendingCheck = null; r(JSON.stringify({status:'newer', version:'1.4.1'})); })()")
+        pg.wait_for_function("document.querySelector('#update-state').textContent === 'Version 1.4.1 is available.'")
         out["newer"] = pg.locator("#update-state").text_content()
         out["download_shown"] = pg.locator("#download").is_visible()
         pg.locator("#download").click()
@@ -149,7 +149,7 @@ def main():
             and out["auto_on"] and out["download_hidden_initial"]
             and out["checking"] == "Checking…" and out["disabled_while_checking"]
             and out["newest"] == "You have the newest version." and out["download_hidden_newest"] and out["enabled_after"]
-            and out["newer"] == "Version 1.4.0 is available." and out["download_shown"] and out["download_called"]
+            and out["newer"] == "Version 1.4.1 is available." and out["download_shown"] and out["download_called"]
             and out["error"] == "Could not check. Try again later." and out["saved_off"]
             and out["auto_off_shown"] and out["auto_missing_on"]
             and out["follows_dark"] and out["dialog_still_dark"] and out["pick_light"] and out["pick_dark"]

@@ -157,9 +157,10 @@ def cursor_state():
             c = w // 2; rr = max(1, round(w * 0.09)); q = max(2, round(w * 0.13))
             orange = [px(x, y) for y in range(max(0, c - rr), min(h, c + rr + 1)) for x in range(max(0, c - rr), min(w, c + rr + 1))]
             n_orange = sum(1 for r, g, b, a in orange if a > 200 and abs(r - 201) <= 16 and abs(g - 90) <= 16 and abs(b - 18) <= 16)
+            n_pink = sum(1 for r, g, b, a in orange if a > 200 and abs(r - 234) <= 16 and abs(g - 76) <= 16 and abs(b - 134) <= 16)
             ring = [px(c + dx, c + dy) for dx, dy in ((q, 0), (-q, 0), (0, q), (0, -q))]
             n_white = sum(1 for r, g, b, a in ring if a > 150 and min(r, g, b) > 238)
-            if n_orange >= 4 and n_white >= 3:
+            if (n_orange >= 4 or n_pink >= 4) and n_white >= 3:
                 return "replaced"
         return "normal"
     raw = buf.raw
@@ -168,6 +169,43 @@ def cursor_state():
     and_white = all(raw[i + 1] == 0xFF for i in range(0, half, 4))
     xor_black = all(raw[i + 1] == 0 for i in range(half, len(raw), 4))
     return "replaced" if and_white and xor_black else "normal"
+
+
+def cursor_dot_color():
+    """Centre colour of the replaced system arrow: 'orange' (#c95a12), 'pink' (#ea4c86), or 'none'."""
+    user32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    user32.LoadCursorW.restype = ctypes.c_void_p
+    ii = ICONINFO()
+    if not user32.GetIconInfo(user32.LoadCursorW(None, 32512), ctypes.byref(ii)):
+        return "none"
+    try:
+        if not ii.hbmColor:
+            return "none"
+        cbm = BITMAP(); gdi32.GetObjectW(ii.hbmColor, ctypes.sizeof(BITMAP), ctypes.byref(cbm))
+        w, h = cbm.bmWidth, cbm.bmHeight
+        if w < 16 or w != h:
+            return "none"
+        bi = BMIH(); bi.biSize = ctypes.sizeof(BMIH); bi.biWidth = w; bi.biHeight = -h; bi.biPlanes = 1; bi.biBitCount = 32
+        buf = ctypes.create_string_buffer(max(1, w * 4 * h))
+        hdc = user32.GetDC(0)
+        gdi32.GetDIBits(hdc, ii.hbmColor, 0, h, buf, ctypes.byref(bi), 0)
+        user32.ReleaseDC(0, hdc)
+        raw = buf.raw
+        def px(x, y):
+            o = (y * w + x) * 4
+            return raw[o + 2], raw[o + 1], raw[o], raw[o + 3]
+        c = w // 2; rr = max(1, round(w * 0.09)); q = max(2, round(w * 0.13))
+        centre = [px(x, y) for y in range(max(0, c - rr), min(h, c + rr + 1)) for x in range(max(0, c - rr), min(w, c + rr + 1))]
+        ring = [px(c + dx, c + dy) for dx, dy in ((q, 0), (-q, 0), (0, q), (0, -q))]
+        n_white = sum(1 for r, g, b, a in ring if a > 150 and min(r, g, b) > 238)
+        n_orange = sum(1 for r, g, b, a in centre if a > 200 and abs(r - 201) <= 16 and abs(g - 90) <= 16 and abs(b - 18) <= 16)
+        n_pink = sum(1 for r, g, b, a in centre if a > 200 and abs(r - 234) <= 16 and abs(g - 76) <= 16 and abs(b - 134) <= 16)
+        if n_white >= 3 and n_orange >= 4 and n_orange >= n_pink: return "orange"
+        if n_white >= 3 and n_pink >= 4: return "pink"
+        return "none"
+    finally:
+        if ii.hbmMask: gdi32.DeleteObject(ii.hbmMask)
+        if ii.hbmColor: gdi32.DeleteObject(ii.hbmColor)
 
 
 def restore_cursors():

@@ -5,7 +5,7 @@
 # Output: desktop/dist/Monkey Cursor.app and desktop/dist/Monkey-Cursor-<version>-universal.dmg
 set -eu
 cd "$(dirname "$0")"
-VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)"
+VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -n 1)" # the app and DMG share Cargo.toml's version
 APP="dist/Monkey Cursor.app"
 
 cargo build --release --locked --target aarch64-apple-darwin

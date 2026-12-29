@@ -53,7 +53,14 @@
       canvas.style.display = 'block';
       ctx.setTransform(size / BURST_SIZE, 0, 0, size / BURST_SIZE, 0, 0);
       ctx.clearRect(0, 0, BURST_SIZE, BURST_SIZE);
-      drawBurst(ctx, half, half, age);
+      if (window.__mcBurstPink) {
+        ctx.strokeStyle = `rgba(234,76,134,${1 - age})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3 + .3, r = 11 + age * 8;
+          ctx.beginPath(); ctx.moveTo(half + Math.cos(a) * r, half + Math.sin(a) * r);
+          ctx.lineTo(half + Math.cos(a) * (r + 5), half + Math.sin(a) * (r + 5)); ctx.stroke();
+        }
+      } else drawBurst(ctx, half, half, age);
     };
   }
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', setup); else setup();

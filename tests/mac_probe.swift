@@ -63,10 +63,10 @@ case "wiggle":
     }
 case "state":  // <pid>
     print("visible=\(visible() != 0 ? 1 : 0) dot=\(dot(Int(a[1])!) != nil ? 1 : 0)")
-case "punch":  // <pid>: Punch's window belongs at pointer + beside (36,10) - (254,226)
+case "punch":  // <pid>: Punch's 640x640 overlay; the follow timer still offsets from the 640x560 canvas
     let p = CGEvent(source: nil)!.location
     guard let w = windows().first(where: { $0.pid == Int(a[1])! && $0.bounds.width == 640 }) else { print("no window"); exit(1) }
-    let off = hypot(w.bounds.minX - (p.x - 218), w.bounds.minY - (p.y - 216))
+    let off = hypot(w.bounds.minX - (p.x - 218), w.bounds.minY - (p.y - 216 - (w.bounds.height - 560)))
     print(String(format: "window_off=%.2f points", off))
     exit(off <= 2 ? 0 : 1)
 case "window":  // <owner name>: bounds of its biggest window
@@ -88,21 +88,24 @@ case "track":  // <pid> <seconds> <speed in points/s>: distance from the dot win
     print("over2pt=\(errors.filter { $0 > 2 }.count) ", terminator: "")
     print(String(format: "samples=%d missing=%d median=%.2f p95=%.2f max=%.2f", errors.count, missing,
                  errors[errors.count / 2], errors[errors.count * 95 / 100], errors.last!))
-case "centre":  // <png>: the orange centre of the dot against the pointer, from a screenshot without the system cursor
+case "centre":  // <png> [pink]: the dot's centre (orange by default, or pink for Pan & James) against the pointer, from a screenshot without the system cursor
     let image = NSBitmapImageRep(data: FileManager.default.contents(atPath: a[1])!)!
     let scale = Double(image.pixelsWide) / screen.width, p = CGEvent(source: nil)!.location
+    let pink = a.count > 2 && a[2] == "pink"
     var sx = 0.0, sy = 0.0, n = 0.0
     for y in max(0, Int((p.y - 7) * scale))..<min(image.pixelsHigh, Int((p.y + 7) * scale)) {
         for x in max(0, Int((p.x - 7) * scale))..<min(image.pixelsWide, Int((p.x + 7) * scale)) {
             guard let c = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-            if c.redComponent > 0.6 && c.greenComponent > 0.2 && c.greenComponent < 0.5 && c.blueComponent < 0.25 {
+            let (r, g, b) = (c.redComponent, c.greenComponent, c.blueComponent)
+            let hit = pink ? (r > 0.75 && g > 0.15 && g < 0.45 && b > 0.35 && b < 0.7 && r - b > 0.2) : (r > 0.6 && g > 0.2 && g < 0.5 && b < 0.25)
+            if hit {
                 sx += Double(x) + 0.5; sy += Double(y) + 0.5; n += 1
             }
         }
     }
-    if n == 0 { print("no dot found at the pointer"); exit(1) }
+    if n == 0 { print("no \(pink ? "pink" : "orange") dot found at the pointer"); exit(1) }
     let off = hypot(sx / n / scale - p.x, sy / n / scale - p.y)
-    print(String(format: "orange_pixels=%.0f centre_off=%.2f points", n, off))
+    print(String(format: "\(pink ? "pink" : "orange")_pixels=%.0f centre_off=%.2f points", n, off))
     exit(off <= 1.5 ? 0 : 1)
 case "orange", "dark":  // <png> <x> <y> <w> <h>: count orange (dot/toy) or dark (copied cursor) pixels in a screen-point rectangle
     let image = NSBitmapImageRep(data: FileManager.default.contents(atPath: a[1])!)!
@@ -161,6 +164,22 @@ case "flags":
     print(CGEventSource.flagsState(.hidSystemState).intersection([.maskControl, .maskShift, .maskCommand, .maskAlternate]).rawValue)
 case "click":  // left | right | middle, where the pointer is
     click(a[1] == "left" ? .left : a[1] == "right" ? .right : .center)
+case "drag":  // <x1> <y1> <x2> <y2> <steps> <hold seconds>: left-button drag, kept held before release
+    let p0 = CGPoint(x: Double(a[1])!, y: Double(a[2])!), p1 = CGPoint(x: Double(a[3])!, y: Double(a[4])!)
+    let steps = max(1, Int(a[5])!), hold = Double(a[6])!
+    CGWarpMouseCursorPosition(p0); mouse(p0); usleep(150_000)
+    let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: p0, mouseButton: .left)!
+    down.flags = []; down.post(tap: .cghidEventTap); usleep(100_000)
+    for i in 1...steps {
+        let t = Double(i) / Double(steps)
+        let p = CGPoint(x: p0.x + (p1.x - p0.x) * t, y: p0.y + (p1.y - p0.y) * t)
+        CGWarpMouseCursorPosition(p)
+        let e = CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left)!
+        e.flags = []; e.post(tap: .cghidEventTap); usleep(20_000)
+    }
+    let until = Date(); while -until.timeIntervalSinceNow < hold { usleep(50_000) }
+    let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: p1, mouseButton: .left)!
+    up.flags = []; up.post(tap: .cghidEventTap)
 case "key":
     key(CGKeyCode(a[1])!)
 case "scroll":  // <lines>: six wheel events that way

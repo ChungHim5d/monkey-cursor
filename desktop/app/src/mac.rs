@@ -1,7 +1,8 @@
-// macOS code for Monkey Cursor (1.3.0 test build): windows, mouse, volume, menu, settings.
+// macOS code for Monkey Cursor (1.4.0): windows, mouse, volume, menu, settings.
 //
-// Punch's overlay is a small see-through window, the size of his canvas, moved natively at the
-// screen's refresh rate; mac.js is the page side. The Red dot pointer is in mac_pointer.rs.
+// Punch's overlay is a small see-through 640x640 window moved natively at the screen's refresh
+// rate; Pan & James get a static full-display window so long drags stay visible. mac.js is the
+// page side. The Red dot pointer is in mac_pointer.rs.
 use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
 use std::path::PathBuf;
@@ -21,7 +22,8 @@ use objc2_app_kit::{
     NSWindowCollectionBehavior, NSWindowSharingType, NSWorkspace, NSWorkspaceDidActivateApplicationNotification,
 };
 use objc2_foundation::{
-    NSActivityOptions, NSNotification, NSOperationQueue, NSPoint, NSProcessInfo, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer,
+    NSActivityOptions, NSNotification, NSOperationQueue, NSPoint, NSProcessInfo, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize,
+    NSString, NSTimer,
 };
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -32,7 +34,14 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWind
 mod pointer;
 
 const LOCK_PATH: &str = "/tmp/monkey-cursor-lock-v1";
-const WINDOW: (f64, f64) = (640.0, 560.0); // W and H of Punch's canvas in index.html
+const WINDOW: (f64, f64) = (640.0, 560.0); // W and H of Punch's canvas in index.html; the follow timer keeps using this offset
+const OVERLAY: (f64, f64) = (640.0, 640.0); // taller small window: Spider Large's top and bottom scroll poses fit
+const WIDE_PAD: f64 = 64.0; // extra page room around all displays for Pan & James' full-screen drag window
+const WIDE_DY: f64 = -16.0; // align the wide window click point with the small window (pointer + (36, -6))
+const MAC_VERSION: &str = env!("CARGO_PKG_VERSION"); // same version as Windows (Cargo.toml)
+const CHARACTERS: [&str; 3] = ["james", "punch", "spider"];
+const STYLES: [&str; 3] = ["original", "new", "paper"];
+const SIZES: [&str; 3] = ["small", "medium", "large"];
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
@@ -71,6 +80,11 @@ static PAUSED: AtomicBool = AtomicBool::new(false); // manual or a rule: normal 
 static USER_PAUSED: AtomicBool = AtomicBool::new(false); // the menu's own Pause
 static AUTO_PAUSED: AtomicBool = AtomicBool::new(false); // a "Use my normal pointer when…" rule matches
 static ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0)); // top-left of all displays together
+static WIDE_ORIGIN: Mutex<(f64, f64)> = Mutex::new((0.0, 0.0)); // top-left of the full-display Pan & James window
+static WIDE_ACTIVE: AtomicBool = AtomicBool::new(false); // the wide window is showing an active Pan & James drag
+static WIDE_READY: AtomicBool = AtomicBool::new(false); // the wide page has installed its engines
+static WIDE_PENDING: Mutex<Option<(f64, f64)>> = Mutex::new(None); // drag started before the wide page was ready
+static WIDE_EDGES: Mutex<VecDeque<(i8, (f64, f64))>> = Mutex::new(VecDeque::new()); // copy of input edges for the wide window
 static HOTKEYS: AtomicU8 = AtomicU8::new(0); // which quit shortcuts registered
 static CLICKED: AtomicU64 = AtomicU64::new(0); // when a button last went down, ms since start
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(true); // tell the overlay
@@ -85,7 +99,7 @@ fn now_ms() -> u64 {
 #[derive(Clone, PartialEq, Debug)]
 struct Settings {
     pointer_dot: bool,
-    size: u8, // 0 small, 1 medium, 2 large
+    size: u8, // Punch: 0 small, 1 medium, 2 large
     walk_drag: bool,
     walk_carry: bool,
     walk_hug: bool,
@@ -96,13 +110,23 @@ struct Settings {
     when_battery: bool, // macOS Low Power Mode
     when_present: bool, // Keynote or PowerPoint slide show
     apps: Vec<String>, // "Using apps I choose": lower-case .app names
+    character: u8, // 0 Pan & James, 1 Punch, 2 Spider Monkey
+    punch_style: u8, // 0 Original, 1 New, 2 Paper
+    james_size: u8,
+    spider_size: u8,
+    james_look: [u8; 7], // Face, Mouth, Ears, Eyes, Hair, Skin, Fur
+    spider_look: [u8; 9], // Type, Face, Face colour, Mouth, Ears, Eyes, Eye colour, Hair, Fur
+    james_walks: [bool; 3], // lazy, ride, gallop
+    spider_walks: [bool; 3], // walk, upright, swing
 }
 
 impl Settings {
-    // the normal pointer until the red dot has been tried on real Macs
+    // the normal pointer until the red dot has been tried on real Macs; Original Punch on migration
     const DEFAULT: Settings = Settings {
         pointer_dot: false, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, theme: 0,
         in_captures: true, update_auto: true, when_battery: true, when_present: true, apps: Vec::new(),
+        character: 1, punch_style: 0, james_size: 1, spider_size: 1, james_look: [0; 7], spider_look: [0; 9],
+        james_walks: [true; 3], spider_walks: [true; 3],
     };
 
     fn set(&mut self, key: &str, value: &str) {
@@ -123,20 +147,45 @@ impl Settings {
             ("when.battery", _) => if let Some(b) = flag { self.when_battery = b },
             ("when.present", _) => if let Some(b) = flag { self.when_present = b },
             ("app", _) => add_app(&mut self.apps, value),
+            ("character", _) => if let Some(i) = CHARACTERS.iter().position(|c| *c == value) { self.character = i as u8; },
+            ("punch.style", _) => if let Some(i) = STYLES.iter().position(|c| *c == value) { self.punch_style = i as u8; },
+            ("size.james", _) => if let Some(i) = size_index(value) { self.james_size = i; },
+            ("size.spider", _) => if let Some(i) = size_index(value) { self.spider_size = i; },
+            ("james.look", _) => if let Some(a) = parse_look(value, 7) { for (d, s) in self.james_look.iter_mut().zip(a) { *d = s; } },
+            ("spider.look", _) => if let Some(a) = parse_look(value, 9) { for (d, s) in self.spider_look.iter_mut().zip(a) { *d = s; } },
+            ("walk.james.lazy", _) => if let Some(b) = flag { self.james_walks[0] = b },
+            ("walk.james.ride", _) => if let Some(b) = flag { self.james_walks[1] = b },
+            ("walk.james.gallop", _) => if let Some(b) = flag { self.james_walks[2] = b },
+            ("walk.spider.walk", _) => if let Some(b) = flag { self.spider_walks[0] = b },
+            ("walk.spider.upright", _) => if let Some(b) = flag { self.spider_walks[1] = b },
+            ("walk.spider.swing", _) => if let Some(b) = flag { self.spider_walks[2] = b },
             _ => {}
         }
     }
 
     fn pointer_name(&self) -> &'static str { if self.pointer_dot { "dot" } else { "normal" } }
-    fn size_name(&self) -> &'static str { ["small", "medium", "large"][usize::from(self.size.min(2))] }
+    fn size_name(&self) -> &'static str { SIZES[usize::from(self.size.min(2))] }
     fn theme_name(&self) -> &'static str { ["system", "light", "dark"][usize::from(self.theme.min(2))] }
 
     fn to_file(&self) -> String {
         let mut text = format!(
-            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ntheme={}\nshow.captures={}\nupdate.auto={}\nwhen.battery={}\nwhen.present={}\n",
-            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, self.theme_name(),
-            self.in_captures, self.update_auto, self.when_battery, self.when_present
+            "pointer={}\nsize={}\nwalk.drag={}\nwalk.carry={}\nwalk.hug={}\nvolume={}\ncharacter={}\npunch.style={}\nsize.james={}\nsize.spider={}\njames.look={}\nspider.look={}\n",
+            self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume,
+            CHARACTERS[usize::from(self.character.min(2))], STYLES[usize::from(self.punch_style.min(2))],
+            SIZES[usize::from(self.james_size.min(2))], SIZES[usize::from(self.spider_size.min(2))],
+            self.james_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+            self.spider_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
         );
+        for (k, v) in ["lazy", "ride", "gallop"].iter().zip(self.james_walks) {
+            text.push_str(&format!("walk.james.{k}={v}\n"));
+        }
+        for (k, v) in ["walk", "upright", "swing"].iter().zip(self.spider_walks) {
+            text.push_str(&format!("walk.spider.{k}={v}\n"));
+        }
+        text.push_str(&format!(
+            "theme={}\nshow.captures={}\nupdate.auto={}\nwhen.battery={}\nwhen.present={}\n",
+            self.theme_name(), self.in_captures, self.update_auto, self.when_battery, self.when_present
+        ));
         for app in &self.apps {
             text.push_str(&format!("app={app}\n"));
         }
@@ -154,13 +203,27 @@ impl Settings {
     fn to_json(&self) -> String {
         let apps: Vec<String> = self.apps.iter().map(|a| format!("\"{a}\"")).collect();
         format!(
-            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":false,\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"\",\"when.typing\":false,\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[{}]}}",
+            "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":false,\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"\",\"when.typing\":false,\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[{}],\"character\":\"{}\",\"punchStyle\":\"{}\",\"jamesLook\":[{}],\"spiderLook\":[{}],\"jamesSize\":\"{}\",\"spiderSize\":\"{}\",\"jamesWalks\":{{\"lazy\":{},\"ride\":{},\"gallop\":{}}},\"spiderWalks\":{{\"walk\":{},\"upright\":{},\"swing\":{}}}}}",
             self.pointer_name(), self.size_name(), self.walk_drag, self.walk_carry, self.walk_hug, self.volume, autostart(),
-            self.when_battery, self.when_present, self.in_captures, self.update_auto, self.theme_name(), env!("CARGO_PKG_VERSION"),
-            apps.join(",")
+            self.when_battery, self.when_present, self.in_captures, self.update_auto, self.theme_name(), MAC_VERSION,
+            apps.join(","),
+            CHARACTERS[usize::from(self.character.min(2))], STYLES[usize::from(self.punch_style.min(2))],
+            self.james_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+            self.spider_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+            SIZES[usize::from(self.james_size.min(2))], SIZES[usize::from(self.spider_size.min(2))],
+            self.james_walks[0], self.james_walks[1], self.james_walks[2],
+            self.spider_walks[0], self.spider_walks[1], self.spider_walks[2],
         )
     }
 }
+
+fn size_index(v: &str) -> Option<u8> { match v { "small" => Some(0), "medium" => Some(1), "large" => Some(2), _ => None } }
+fn parse_look(v: &str, n: usize) -> Option<Vec<u8>> {
+    let parts: Vec<&str> = v.split(',').map(str::trim).collect();
+    if parts.len() != n { return None; }
+    parts.iter().map(|p| p.parse::<u8>().ok()).collect()
+}
+fn dot_pink(character: u8) -> bool { character == 0 }
 
 fn settings_path() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/MonkeyCursor/settings.txt"))
@@ -615,13 +678,186 @@ fn start_timer(win: WebviewWindow, app: AppHandle) {
     log(&format!("following at {hz:.0} Hz"));
 }
 
+// ---- overlay windows: the small moving window and one full-display window for Pan & James ----
+fn setup_overlay_window(win: &WebviewWindow) {
+    unsafe {
+        if let Ok(ptr) = win.ns_window() {
+            let w: &NSWindow = &*(ptr as *mut NSWindow);
+            w.setOpaque(false);
+            w.setBackgroundColor(Some(&NSColor::clearColor()));
+            w.setHasShadow(false);
+            w.setIgnoresMouseEvents(true);
+            w.disableCursorRects();
+            if let Some(view) = w.contentView() {
+                deafen(&view);
+            }
+            w.setLevel(NSScreenSaverWindowLevel);
+            w.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary
+                    | NSWindowCollectionBehavior::Stationary
+                    | NSWindowCollectionBehavior::IgnoresCycle,
+            );
+        }
+    }
+}
+
+fn set_window_capture(win: &WebviewWindow, show: bool) {
+    if let Ok(ptr) = win.ns_window() {
+        let w: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+        w.setSharingType(if show { NSWindowSharingType::ReadOnly } else { NSWindowSharingType::None });
+    }
+}
+
+fn union_bounds() -> (f64, f64, f64, f64) {
+    let ds = active_displays();
+    if ds.is_empty() {
+        let r = unsafe { CGDisplayBounds(CGMainDisplayID()) };
+        return (r.origin.x, r.origin.y, r.size.width, r.size.height);
+    }
+    let min_x = ds.iter().map(|d| d.0).fold(f64::INFINITY, f64::min);
+    let min_y = ds.iter().map(|d| d.1).fold(f64::INFINITY, f64::min);
+    let max_x = ds.iter().map(|d| d.0 + d.2).fold(f64::NEG_INFINITY, f64::max);
+    let max_y = ds.iter().map(|d| d.1 + d.3).fold(f64::NEG_INFINITY, f64::max);
+    (min_x, min_y, max_x - min_x, max_y - min_y)
+}
+
+/// Pan & James get a static window over all displays, so a long drag can leave James visible
+/// where he was put down. It does not use or change the pointer follow timer.
+fn ensure_wide(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(win) = app.get_webview_window("wide") {
+        return Some(win);
+    }
+    WIDE_READY.store(false, SeqCst);
+    let (x, y, w, h) = union_bounds();
+    let (ox, oy, ww, hh) = (x - WIDE_PAD, y - WIDE_PAD, w + 2.0 * WIDE_PAD, h + 2.0 * WIDE_PAD);
+    if let Ok(mut o) = WIDE_ORIGIN.lock() {
+        *o = (ox, oy);
+    }
+    let init = format!("window.__mcWide=true;window.__mcInitial={};", current_settings().to_json());
+    let built = WebviewWindowBuilder::new(app, "wide", WebviewUrl::App("index.html".into()))
+        .title("Monkey Cursor")
+        .inner_size(ww, hh)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .shadow(false)
+        .focused(false)
+        .visible(false)
+        .initialization_script(&init)
+        .initialization_script(include_str!("mac.js"))
+        .initialization_script(include_str!("bridge.js"))
+        .initialization_script(include_str!("punch_variants.js"))
+        .initialization_script(include_str!("pan_james.js"))
+        .initialization_script(include_str!("spider_monkey.js"))
+        .build();
+    match built {
+        Ok(win) => {
+            let _ = win.set_ignore_cursor_events(true);
+            setup_overlay_window(&win);
+            set_window_capture(&win, current_settings().in_captures);
+            unsafe {
+                if let Ok(ptr) = win.ns_window() {
+                    let nsw: &NSWindow = &*(ptr as *const NSWindow);
+                    let main_height = CGDisplayBounds(CGMainDisplayID()).size.height;
+                    nsw.setFrame_display(
+                        NSRect::new(NSPoint::new(ox, main_height - (oy + hh)), NSSize::new(ww, hh)),
+                        true,
+                    );
+                }
+            }
+            log("wide window created for Pan & James drags");
+            Some(win)
+        }
+        Err(e) => {
+            log(&format!("wide window failed: {e}"));
+            None
+        }
+    }
+}
+
+/// Closes the full-display drag view and restores the small moving overlay, if it was open.
+fn end_wide_drag(app: &AppHandle) {
+    let was = WIDE_ACTIVE.swap(false, SeqCst);
+    if let Ok(mut pending) = WIDE_PENDING.lock() {
+        *pending = None;
+    }
+    if let Ok(mut edges) = WIDE_EDGES.lock() {
+        edges.clear();
+    }
+    if let Some(wide) = app.get_webview_window("wide") {
+        let _ = wide.hide();
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.eval("window.__mcWideOverlay && window.__mcWideOverlay(false)");
+    }
+    if was {
+        log("wide drag off");
+    }
+}
+
+fn show_active_overlay(app: &AppHandle) {
+    let show = !PAUSED.load(SeqCst) && app.get_webview_window("settings").is_none();
+    let james = current_settings().character == 0;
+    if !show || !james {
+        end_wide_drag(app);
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        if show {
+            let _ = main.show();
+        } else {
+            let _ = main.hide();
+        }
+    }
+    if james && show {
+        let _ = ensure_wide(app); // loaded and kept hidden until a Pan & James drag needs the whole display
+        if let Some(wide) = app.get_webview_window("wide") {
+            if !WIDE_ACTIVE.load(SeqCst) {
+                let _ = wide.hide();
+            }
+        }
+    } else if let Some(wide) = app.get_webview_window("wide") {
+        let _ = wide.hide();
+    }
+}
+
+fn push_settings(app: &AppHandle) {
+    let js = format!("window.__mcSettings && window.__mcSettings({})", current_settings().to_json());
+    for label in ["main", "wide"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.eval(&js);
+        }
+    }
+}
+
 // ---- Tauri commands called by bridge.js, mac.js and the settings page ----
 #[tauri::command]
 fn tick(window: WebviewWindow, clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f64, _dpr: f64, _run: f64, _moving: f64) -> Vec<f64> {
     let _ = clock;
-    if SETTINGS_CHANGED.swap(false, SeqCst) {
+    let wide = window.label() == "wide";
+    if !wide && SETTINGS_CHANGED.swap(false, SeqCst) {
         let json = current_settings().to_json();
         let _ = window.eval(&format!("window.__mcSettings && window.__mcSettings({json})"));
+    }
+    let held = NSEvent::pressedMouseButtons() & 1 != 0;
+    if wide {
+        let (x, y) = pointer_pos();
+        let (ox, oy) = WIDE_ORIGIN.lock().map(|o| *o).unwrap_or((0.0, 0.0));
+        let active = WIDE_ACTIVE.load(SeqCst);
+        let mut state = vec![x - ox, y - oy + WIDE_DY, 0.0, 0.0, 1.0, 1.0];
+        if let Ok(mut edges) = WIDE_EDGES.lock() {
+            if PAUSED.load(SeqCst) || !active {
+                edges.clear();
+            } else {
+                for (edge, (ex, ey)) in edges.drain(..) {
+                    state.extend([f64::from(edge), ex - ox, ey - oy + WIDE_DY]);
+                }
+            }
+        }
+        state.extend([99.0, if held { 1.0 } else { 0.0 }, 0.0]);
+        return state;
     }
     let (x, y) = pointer_pos();
     let (ux, uy) = origin();
@@ -630,18 +866,78 @@ fn tick(window: WebviewWindow, clock: f64, _px: f64, _py: f64, _iw: f64, _ih: f6
     }
     // the 1.0s: Punch stands beside the pointer (dot or arrow); page units are points already
     let mut state = vec![x, y, ux, uy, 1.0, 1.0];
+    let wide_active = WIDE_ACTIVE.load(SeqCst);
     if let Ok(mut edges) = INPUT.lock() {
         if PAUSED.load(SeqCst) {
             edges.clear();
         } else {
             for (edge, (ex, ey)) in edges.drain(..) {
                 state.extend([f64::from(edge), ex, ey]);
+                if wide_active {
+                    if let Ok(mut copies) = WIDE_EDGES.lock() {
+                        if copies.len() < 128 {
+                            copies.push_back((edge, (ex, ey)));
+                        }
+                    }
+                }
             }
         }
     }
-    let held = NSEvent::pressedMouseButtons() & 1 != 0;
     state.extend([99.0, if held { 1.0 } else { 0.0 }, 0.0]);
     state
+}
+
+fn start_wide_drag(app: &AppHandle, dx: f64, dy: f64) -> bool {
+    if current_settings().character != 0 || PAUSED.load(SeqCst) || app.get_webview_window("settings").is_some() {
+        return false;
+    }
+    let Some(wide) = ensure_wide(app) else { return false; };
+    let (px, py) = pointer_pos();
+    let (ox, oy) = WIDE_ORIGIN.lock().map(|o| *o).unwrap_or((0.0, 0.0));
+    if let Ok(mut edges) = WIDE_EDGES.lock() {
+        edges.clear();
+    }
+    WIDE_ACTIVE.store(true, SeqCst);
+    let js = format!("window.__mcDragInit && window.__mcDragInit({}, {}, {dx}, {dy})", px - ox, py - oy);
+    let _ = wide.eval(&js);
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.eval("window.__mcWideOverlay && window.__mcWideOverlay(true)");
+    }
+    let _ = wide.show();
+    log("wide drag on");
+    true
+}
+
+#[tauri::command]
+fn wide_ready(app: AppHandle) {
+    WIDE_READY.store(true, SeqCst);
+    log("wide overlay ready for Pan & James drags");
+    let pending = WIDE_PENDING.lock().ok().and_then(|mut p| p.take());
+    if let Some((dx, dy)) = pending {
+        start_wide_drag(&app, dx, dy);
+    }
+}
+
+#[tauri::command]
+fn wide_drag(app: AppHandle, on: bool, dx: f64, dy: f64) {
+    if !on {
+        end_wide_drag(&app);
+        return;
+    }
+    if current_settings().character != 0 || PAUSED.load(SeqCst) || app.get_webview_window("settings").is_some() {
+        return;
+    }
+    if let Ok(mut pending) = WIDE_PENDING.lock() {
+        if WIDE_READY.load(SeqCst) {
+            drop(pending);
+            start_wide_drag(&app, dx, dy);
+        } else {
+            *pending = Some((dx, dy));
+            drop(pending);
+            let _ = ensure_wide(&app);
+            log("wide drag: waiting for overlay ready");
+        }
+    }
 }
 
 /// Frames drawn per second, for judging lag from a tester's log.
@@ -665,7 +961,7 @@ fn version(v: &str) -> Option<Vec<u32>> {
 
 fn newer_release(json: &str) -> Option<String> {
     let tag = json.split_once("\"tag_name\"")?.1.split('"').nth(1)?;
-    (version(tag)? > version(env!("CARGO_PKG_VERSION"))?).then(|| tag.trim_start_matches('v').to_string())
+    (version(tag)? > version(MAC_VERSION)?).then(|| tag.trim_start_matches('v').to_string())
 }
 
 fn fetch_latest() -> Result<Option<String>, ()> {
@@ -714,14 +1010,14 @@ fn update_thread() {
     };
     log(&format!("update: {new} available"));
     let script = format!(
-        "display dialog \"Monkey Cursor {new} is available\" with title \"Monkey Cursor update\" buttons {{\"Later\", \"Download\"}} default button \"Later\""
+        "display dialog \"Monkey Cursor {new} is available\" with title \"Monkey Cursor update\" buttons {{\"Later\", \"Open download page\"}} default button \"Later\""
     );
     let pressed = std::process::Command::new("/usr/bin/osascript")
         .args(["-e", &script])
         .output()
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default();
-    let download = pressed.contains("button returned:Download");
+    let download = pressed.contains("button returned:Open download page");
     log(&format!("update: dialog answered download={download}"));
     if download {
         open_release_page();
@@ -729,12 +1025,11 @@ fn update_thread() {
 }
 
 // ---- show Punch in screenshots and recordings: his overlay and the red dot pointer window ----
-// Only this app's two windows are hidden; both stay visible on screen.
+// Only this app's own windows are hidden; they stay visible on screen.
 fn apply_captures(app: &AppHandle, show: bool) {
-    if let Some(win) = app.get_webview_window("main") {
-        if let Ok(ptr) = win.ns_window() {
-            let w: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
-            w.setSharingType(if show { NSWindowSharingType::ReadOnly } else { NSWindowSharingType::None });
+    for label in ["main", "wide"] {
+        if let Some(win) = app.get_webview_window(label) {
+            set_window_capture(&win, show);
         }
     }
     pointer::capture(show);
@@ -772,6 +1067,11 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
         }
         if key == "show.captures" {
             apply_captures(&app, after.in_captures);
+        }
+        push_settings(&app);
+        if before.character != after.character {
+            pointer::set_dot_pink(dot_pink(after.character));
+            show_active_overlay(&app);
         }
     }
     get_settings()
@@ -814,6 +1114,7 @@ fn open_settings(app: &AppHandle) {
         const p=document.querySelector('#when-present')?.closest('label')?.querySelector('small');if(p)p.textContent='A Keynote or PowerPoint slide show.';\n\
         const b=document.querySelector('#when-battery')?.closest('label')?.querySelector('span');if(b)b.textContent='Low Power Mode';\n\
         const f=document.querySelector('#apps-browse');if(f)f.accept='.app';\n\
+        const d=document.querySelector('#download');if(d)d.textContent='Open download page';\n\
         });",
     );
     let theme = current_settings().theme;
@@ -833,8 +1134,11 @@ fn open_settings(app: &AppHandle) {
             let _ = window.set_zoom(0.9); // as on Windows
             let _ = window.set_focus();
             // Punch would cover the sheet controls as he follows the pointer; the page shows him instead
-            if let Some(main) = app.get_webview_window("main") {
-                let _ = main.hide();
+            end_wide_drag(app);
+            for label in ["main", "wide"] {
+                if let Some(win) = app.get_webview_window(label) {
+                    let _ = win.hide();
+                }
             }
             log("settings opened");
         }
@@ -862,7 +1166,7 @@ fn tray_menu(app: &AppHandle, paused: bool) -> tauri::Result<Menu<Wry>> {
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", quit_label(HOTKEYS.load(SeqCst)), true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let ver = MenuItem::with_id(app, "version", format!("Monkey Cursor {}", env!("CARGO_PKG_VERSION")), false, None::<&str>)?;
+    let ver = MenuItem::with_id(app, "version", format!("Monkey Cursor {MAC_VERSION}"), false, None::<&str>)?;
     Menu::with_items(app, &[&toggle, &settings, &quit, &sep, &ver])
 }
 
@@ -881,16 +1185,20 @@ fn set_paused(app: &AppHandle, paused: bool) {
     }
     log(if paused { "paused" } else { "resumed" });
     let js = format!("window.__mcSetPaused && window.__mcSetPaused({paused})");
-    if let Some(win) = app.get_webview_window("main") {
-        if paused {
-            let _ = win.eval(&js);
-            let _ = win.hide();
-        } else {
-            if app.get_webview_window("settings").is_none() {
-                let _ = win.show(); // not over the settings window, which shows its own live preview
-            }
+    for label in ["main", "wide"] {
+        if let Some(win) = app.get_webview_window(label) {
             let _ = win.eval(&js);
         }
+    }
+    if paused {
+        end_wide_drag(app);
+        for label in ["main", "wide"] {
+            if let Some(win) = app.get_webview_window(label) {
+                let _ = win.hide();
+            }
+        }
+    } else {
+        show_active_overlay(app); // not over the settings window, which shows its own live preview
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         let _ = tray.set_icon(Some(tray_image(paused)));
@@ -994,7 +1302,7 @@ pub fn run() {
             fail("Monkey Cursor hit a problem and closed. See Library/Logs/MonkeyCursor.log.");
         }
     }));
-    log(concat!("starting ", env!("CARGO_PKG_VERSION")));
+    log(&format!("starting {MAC_VERSION}"));
     if let Err(reason) = take_lock() {
         fail(reason);
         return;
@@ -1002,19 +1310,21 @@ pub fn run() {
     if let Some(text) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         *SETTINGS.lock().unwrap_or_else(|e| e.into_inner()) = Settings::from_file(&text);
     }
+    pointer::set_dot_pink(dot_pink(current_settings().character));
     if autostart() {
         write_agent(); // keeps the Login Item pointing at this copy if the app was moved
     }
 
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            tick, perf, note, check_update, open_release_page, get_settings, set_setting, open_apps, settings_close, settings_drag
+            tick, perf, note, check_update, open_release_page, get_settings, set_setting, open_apps, settings_close, settings_drag,
+            wide_drag, wide_ready
         ])
         .setup(move |app| {
             let _ = app.handle().set_activation_policy(tauri::ActivationPolicy::Accessory);
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Monkey Cursor")
-                .inner_size(WINDOW.0, WINDOW.1)
+                .inner_size(OVERLAY.0, OVERLAY.1)
                 .decorations(false)
                 .transparent(true)
                 .always_on_top(true)
@@ -1025,29 +1335,13 @@ pub fn run() {
                 .visible(false)
                 .initialization_script(include_str!("mac.js")) // before bridge.js: it paces its frames
                 .initialization_script(include_str!("bridge.js"))
+                .initialization_script(include_str!("punch_variants.js"))
+                .initialization_script(include_str!("pan_james.js"))
+                .initialization_script(include_str!("spider_monkey.js"))
                 .build()?;
             win.set_ignore_cursor_events(true)?;
             // Above the menu bar and Dock, on every Space, click-through.
-            unsafe {
-                if let Ok(ptr) = win.ns_window() {
-                    let w: &NSWindow = &*(ptr as *mut NSWindow);
-                    w.setOpaque(false);
-                    w.setBackgroundColor(Some(&NSColor::clearColor()));
-                    w.setHasShadow(false);
-                    w.setIgnoresMouseEvents(true);
-                    w.disableCursorRects();
-                    if let Some(view) = w.contentView() {
-                        deafen(&view);
-                    }
-                    w.setLevel(NSScreenSaverWindowLevel);
-                    w.setCollectionBehavior(
-                        NSWindowCollectionBehavior::CanJoinAllSpaces
-                            | NSWindowCollectionBehavior::FullScreenAuxiliary
-                            | NSWindowCollectionBehavior::Stationary
-                            | NSWindowCollectionBehavior::IgnoresCycle,
-                    );
-                }
-            }
+            setup_overlay_window(&win);
             win.show()?;
             log("overlay shown beside the normal pointer");
             apply_captures(app.handle(), current_settings().in_captures);
@@ -1085,6 +1379,9 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || volume_loop(handle));
+            if current_settings().character == 0 {
+                show_active_overlay(app.handle());
+            }
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -1099,11 +1396,7 @@ pub fn run() {
 
     app.run(|app, event| match event {
         RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } if label == "settings" => {
-            if !PAUSED.load(SeqCst) {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.show();
-                }
-            }
+            show_active_overlay(app);
         }
         RunEvent::Exit => {
             pointer::restore();
@@ -1119,11 +1412,74 @@ mod tests {
 
     #[test]
     fn version_and_update_comparison() {
-        assert_eq!(newer_release("{\"tag_name\": \"v1.4.0\"}"), Some("1.4.0".into()));
+        assert_eq!(MAC_VERSION, "1.4.0");
+        assert_eq!(newer_release("{\"tag_name\": \"v1.5.0\"}"), Some("1.5.0".into()));
+        assert_eq!(newer_release("{\"tag_name\": \"v1.4.1\"}"), Some("1.4.1".into()));
+        assert_eq!(newer_release("{\"tag_name\": \"v1.4.0\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.3.3\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.3.2\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.3.1\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.9\"}"), None);
-        assert_eq!(newer_release("{\"tag_name\": \"v1.1.0\"}"), None);
         assert_eq!(newer_release("{}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.10.0\"}"), Some("1.10.0".into()));
+    }
+
+    #[test]
+    fn migrated_1_3_0_settings_open_as_original_punch_and_keep_old_choices() {
+        let old = "pointer=dot\nsize=large\nwalk.drag=0\nwalk.carry=1\nwalk.hug=1\nvolume=0\ntheme=dark\nshow.captures=0\nupdate.auto=0\nwhen.battery=0\nwhen.present=0\napp=textedit.app\n";
+        let s = Settings::from_file(old);
+        assert!(s.pointer_dot && s.size == 2 && !s.walk_drag && s.walk_carry && s.walk_hug && !s.volume);
+        assert!(s.theme == 2 && !s.in_captures && !s.update_auto && !s.when_battery && !s.when_present);
+        assert_eq!(s.apps, vec!["textedit.app".to_string()]);
+        assert_eq!(s.character, 1);
+        assert_eq!(s.punch_style, 0);
+        assert_eq!((s.james_size, s.spider_size), (1, 1));
+        assert_eq!((s.james_look, s.spider_look), ([0; 7], [0; 9]));
+        assert!(s.james_walks.iter().all(|w| *w) && s.spider_walks.iter().all(|w| *w));
+        let j = s.to_json();
+        assert!(j.contains("\"version\":\"1.4.0\""), "{j}");
+        assert!(j.contains("\"character\":\"punch\",\"punchStyle\":\"original\""), "{j}");
+        assert!(j.contains("\"jamesSize\":\"medium\",\"spiderSize\":\"medium\""), "{j}");
+    }
+
+    #[test]
+    fn picker_settings_round_trip_and_json() {
+        let mut s = Settings::DEFAULT;
+        for (k, v) in [
+            ("character", "james"), ("punch.style", "paper"), ("size.james", "large"), ("size.spider", "small"),
+            ("james.look", "1,2,3,4,5,6,0"), ("spider.look", "1,2,3,4,5,6,7,8,9"),
+            ("walk.james.lazy", "false"), ("walk.james.gallop", "off"), ("walk.spider.upright", "0"),
+        ] {
+            s.set(k, v);
+        }
+        let back = Settings::from_file(&s.to_file());
+        assert_eq!(back, s);
+        assert_eq!(back.character, 0);
+        assert_eq!(back.punch_style, 2);
+        assert_eq!((back.james_size, back.spider_size), (2, 0));
+        assert_eq!(back.james_look, [1, 2, 3, 4, 5, 6, 0]);
+        assert_eq!(back.spider_look, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(back.james_walks, [false, true, false]);
+        assert_eq!(back.spider_walks, [true, false, true]);
+        let j = back.to_json();
+        assert!(j.contains("\"character\":\"james\",\"punchStyle\":\"paper\""), "{j}");
+        assert!(j.contains("\"jamesLook\":[1,2,3,4,5,6,0],\"spiderLook\":[1,2,3,4,5,6,7,8,9]"), "{j}");
+        assert!(j.contains("\"jamesSize\":\"large\",\"spiderSize\":\"small\""), "{j}");
+        assert!(j.contains("\"jamesWalks\":{\"lazy\":false,\"ride\":true,\"gallop\":false}"), "{j}");
+        assert!(j.contains("\"spiderWalks\":{\"walk\":true,\"upright\":false,\"swing\":true}"), "{j}");
+        // bad values are ignored, not a crash
+        let bad = Settings::from_file("character=horse\npunch.style=pixel\nsize.james=huge\njames.look=1,2\nwalk.spider.swing=maybe\n");
+        assert_eq!((bad.character, bad.punch_style, bad.james_size), (1, 0, 1));
+        assert_eq!(bad.james_look, [0; 7]);
+        assert!(bad.spider_walks[2]);
+    }
+
+    #[test]
+    fn mac_pointer_dot_is_pink_only_for_pan_and_james() {
+        assert!(dot_pink(0));
+        assert!(!dot_pink(1));
+        assert!(!dot_pink(2));
     }
 
     #[test]

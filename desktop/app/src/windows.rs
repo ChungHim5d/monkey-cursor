@@ -106,7 +106,7 @@ static SETTINGS: Mutex<Settings> = Mutex::new(Settings::DEFAULT);
 #[derive(Clone, PartialEq)]
 struct Settings {
     pointer_dot: bool,
-    size: u8, // 0 small (70%), 1 medium (100%), 2 large (140%)
+    size: u8, // Punch: 0 small (70%), 1 medium (100%), 2 large (140%)
     walk_drag: bool,
     walk_carry: bool,
     walk_hug: bool,
@@ -120,10 +120,29 @@ struct Settings {
     update_auto: bool, // check for a newer release when Monkey Cursor starts
     theme: u8, // 0 follows Windows, 1 light, 2 dark
     apps: Vec<String>, // "Using apps I choose": lower-case program file names
+    character: u8, // 0 Pan & James, 1 Punch, 2 Spider Monkey
+    punch_style: u8, // 0 Original, 1 New, 2 Paper
+    james_size: u8,
+    spider_size: u8,
+    james_look: [u8; 7], // Face, Mouth, Ears, Eyes, Hair, Skin, Fur
+    spider_look: [u8; 9], // Type, Face, Face colour, Mouth, Ears, Eyes, Eye colour, Hair, Fur
+    james_walks: [bool; 3], // lazy, ride, gallop
+    spider_walks: [bool; 3], // walk, upright, swing
 }
 impl Settings {
-    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, update_auto: true, theme: 0, apps: Vec::new() };
+    const DEFAULT: Settings = Settings { pointer_dot: true, size: 1, walk_drag: true, walk_carry: true, walk_hug: true, volume: true, welcomed: false, when_battery: true, when_video: true, when_present: true, in_captures: true, when_typing: false, update_auto: true, theme: 0, apps: Vec::new(), character: 1, punch_style: 0, james_size: 1, spider_size: 1, james_look: [0; 7], spider_look: [0; 9], james_walks: [true; 3], spider_walks: [true; 3] };
 }
+
+const CHARACTERS: [&str; 3] = ["james", "punch", "spider"];
+const STYLES: [&str; 3] = ["original", "new", "paper"];
+const SIZES: [&str; 3] = ["small", "medium", "large"];
+fn size_index(v: &str) -> Option<u8> { match v { "small" => Some(0), "medium" => Some(1), "large" => Some(2), _ => None } }
+fn parse_look(v: &str, n: usize) -> Option<Vec<u8>> {
+    let parts: Vec<&str> = v.split(',').map(str::trim).collect();
+    if parts.len() != n { return None; }
+    parts.iter().map(|p| p.parse::<u8>().ok()).collect()
+}
+fn set_look(dst: &mut [u8], src: &[u8]) { for (d, s) in dst.iter_mut().zip(src) { *d = *s; } }
 
 fn settings_path() -> PathBuf {
     if let Some(p) = std::env::var_os("MC_SETTINGS") {
@@ -157,6 +176,18 @@ fn parse_settings(text: &str) -> Settings {
             "update.auto" => if let Some(b) = flag { s.update_auto = b; },
             "theme" => match v { "light" => s.theme = 1, "dark" => s.theme = 2, _ => {} },
             "app" => add_app(&mut s.apps, v),
+            "character" => if let Some(i) = CHARACTERS.iter().position(|c| *c == v) { s.character = i as u8; },
+            "punch.style" => if let Some(i) = STYLES.iter().position(|c| *c == v) { s.punch_style = i as u8; },
+            "size.james" => if let Some(i) = size_index(v) { s.james_size = i; },
+            "size.spider" => if let Some(i) = size_index(v) { s.spider_size = i; },
+            "james.look" => if let Some(a) = parse_look(v, 7) { set_look(&mut s.james_look, &a); },
+            "spider.look" => if let Some(a) = parse_look(v, 9) { set_look(&mut s.spider_look, &a); },
+            "walk.james.lazy" => if let Some(b) = flag { s.james_walks[0] = b; },
+            "walk.james.ride" => if let Some(b) = flag { s.james_walks[1] = b; },
+            "walk.james.gallop" => if let Some(b) = flag { s.james_walks[2] = b; },
+            "walk.spider.walk" => if let Some(b) = flag { s.spider_walks[0] = b; },
+            "walk.spider.upright" => if let Some(b) = flag { s.spider_walks[1] = b; },
+            "walk.spider.swing" => if let Some(b) = flag { s.spider_walks[2] = b; },
             _ => {}
         }
     }
@@ -192,6 +223,14 @@ fn save_settings(s: &Settings) -> bool {
         if s.walk_hug { 1 } else { 0 },
         if s.volume { 1 } else { 0 },
     );
+    text.push_str(&format!("character={}\n", CHARACTERS[s.character.min(2) as usize]));
+    text.push_str(&format!("punch.style={}\n", STYLES[s.punch_style.min(2) as usize]));
+    text.push_str(&format!("size.james={}\n", SIZES[s.james_size.min(2) as usize]));
+    text.push_str(&format!("size.spider={}\n", SIZES[s.spider_size.min(2) as usize]));
+    text.push_str(&format!("james.look={}\n", s.james_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",")));
+    text.push_str(&format!("spider.look={}\n", s.spider_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(",")));
+    for (k, v) in ["lazy", "ride", "gallop"].iter().zip(s.james_walks) { text.push_str(&format!("walk.james.{k}={}\n", v as u8)); }
+    for (k, v) in ["walk", "upright", "swing"].iter().zip(s.spider_walks) { text.push_str(&format!("walk.spider.{k}={}\n", v as u8)); }
     text.push_str(&format!("when.battery={}\n", s.when_battery as u8));
     text.push_str(&format!("when.video={}\n", s.when_video as u8));
     text.push_str(&format!("when.present={}\n", s.when_present as u8));
@@ -217,9 +256,9 @@ fn save_settings(s: &Settings) -> bool {
 
 fn settings_json(s: &Settings) -> String {
     format!(
-        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[{}]}}",
+        "{{\"pointer\":\"{}\",\"size\":\"{}\",\"walks\":{{\"drag\":{},\"carry\":{},\"hug\":{}}},\"volume\":{},\"autostart\":{},\"blocked\":{},\"when.battery\":{},\"when.present\":{},\"captures\":{},\"captures.note\":\"{}\",\"when.typing\":{},\"update.auto\":{},\"theme\":\"{}\",\"version\":\"{}\",\"apps\":[{}],\"character\":\"{}\",\"punchStyle\":\"{}\",\"jamesLook\":[{}],\"spiderLook\":[{}],\"jamesSize\":\"{}\",\"spiderSize\":\"{}\",\"jamesWalks\":{{\"lazy\":{},\"ride\":{},\"gallop\":{}}},\"spiderWalks\":{{\"walk\":{},\"upright\":{},\"swing\":{}}}}}",
         if s.pointer_dot { "dot" } else { "normal" },
-        match s.size { 0 => "small", 1 => "medium", _ => "large" },
+        SIZES[s.size.min(2) as usize],
         s.walk_drag, s.walk_carry, s.walk_hug, s.volume, autostart(),
         // the watcher revoked replacement after a freeze: no red dot until Punch is restarted
         unsafe { WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) } == WAIT_OBJECT_0,
@@ -232,6 +271,14 @@ fn settings_json(s: &Settings) -> String {
         match s.theme { 1 => "light", 2 => "dark", _ => "system" },
         env!("CARGO_PKG_VERSION"),
         s.apps.iter().map(|a| format!("\"{a}\"")).collect::<Vec<_>>().join(","),
+        CHARACTERS[s.character.min(2) as usize],
+        STYLES[s.punch_style.min(2) as usize],
+        s.james_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+        s.spider_look.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(","),
+        SIZES[s.james_size.min(2) as usize],
+        SIZES[s.spider_size.min(2) as usize],
+        s.james_walks[0], s.james_walks[1], s.james_walks[2],
+        s.spider_walks[0], s.spider_walks[1], s.spider_walks[2],
     )
 }
 
@@ -383,6 +430,9 @@ fn update_thread(app: AppHandle) {
 // ---- pointer replacement (system cursors replaced in memory, never persisted) ----
 // Only the arrow and the two busy pointers become the dot; text, link, resize, move, cross and "no" stay Windows' own.
 const CURSORS: [u32; 3] = [OCR_NORMAL, OCR_APPSTARTING, OCR_WAIT];
+const DOT_ORANGE: (u32, u32, u32) = (201, 90, 18); // #c95a12
+const DOT_PINK: (u32, u32, u32) = (234, 76, 134);  // #ea4c86 for Pan & James
+static ACTIVE_DOT_PINK: AtomicBool = AtomicBool::new(false);
 
 unsafe fn set_active(on: bool) {
     let p = HB.load(SeqCst);
@@ -395,9 +445,9 @@ unsafe fn set_active(on: bool) {
 }
 
 /// The pointer while replaced: a 32x32 colour cursor with the page's click-point dot (white ring,
-/// #c95a12 centre), hotspot at its centre. Windows draws it on the cursor plane at the real pointer,
-/// so it cannot lag behind the mouse the way a webview/canvas-drawn dot does.
-unsafe fn make_dot_cursor() -> HICON {
+/// centre colour chosen for the active character), hotspot at its centre. Windows draws it on the
+/// cursor plane at the real pointer, so it cannot lag behind the mouse the way a webview/canvas-drawn dot does.
+unsafe fn make_dot_cursor(pink: bool) -> HICON {
     let mut bi: BITMAPINFO = std::mem::zeroed();
     bi.bmiHeader = BITMAPINFOHEADER {
         biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: 32, biHeight: -32, biPlanes: 1, biBitCount: 32,
@@ -411,7 +461,8 @@ unsafe fn make_dot_cursor() -> HICON {
     let px = bits as *mut u8;
     for y in 0..32 {
         for x in 0..32 {
-            // 4x4 supersampled premultiplied BGRA: ORD (#c95a12 = 201,90,18) to r=3.2, white to r=5, as in index.html's dot
+            // 4x4 supersampled premultiplied BGRA: centre colour to r=3.2, white to r=5, as in index.html's dot
+            let (cr, cg, cb) = if pink { DOT_PINK } else { DOT_ORANGE };
             let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
             for sy in 0..4 {
                 for sx in 0..4 {
@@ -422,9 +473,9 @@ unsafe fn make_dot_cursor() -> HICON {
                     if d <= 5.0 {
                         a += 255;
                         if d <= 3.2 {
-                            r += 201;
-                            g += 90;
-                            b += 18;
+                            r += cr;
+                            g += cg;
+                            b += cb;
                         } else {
                             r += 255;
                             g += 255;
@@ -452,9 +503,10 @@ unsafe fn make_dot_cursor() -> HICON {
 
 unsafe fn enable_replacement() -> bool {
     set_active(true);
+    let pink = current_settings().character == 0;
     let mut ok = 0;
     for id in CURSORS {
-        let h = make_dot_cursor();
+        let h = make_dot_cursor(pink);
         if h.is_null() {
             continue;
         }
@@ -466,8 +518,58 @@ unsafe fn enable_replacement() -> bool {
     }
     if ok == 0 {
         set_active(false);
+    } else {
+        ACTIVE_DOT_PINK.store(pink, SeqCst);
     }
+    log(&format!("dot cursor enabled: colour={} cursors={}/{}", if pink { "pink" } else { "orange" }, ok, CURSORS.len()));
     ok > 0
+}
+
+unsafe fn swap_dot_cursor(pink: bool) -> bool {
+    let mut ok = 0;
+    for id in CURSORS {
+        let h = make_dot_cursor(pink);
+        if h.is_null() {
+            continue;
+        }
+        if SetSystemCursor(h, id) != 0 {
+            ok += 1;
+        } else {
+            DestroyIcon(h);
+        }
+    }
+    log(&format!("dot cursor swap: colour={} cursors={}/{}", if pink { "pink" } else { "orange" }, ok, CURSORS.len()));
+    ok == CURSORS.len()
+}
+
+unsafe fn dot_swap_allowed() -> bool {
+    let revoked = WaitForSingleObject(REVOKE.load(SeqCst) as _, 0) == WAIT_OBJECT_0;
+    let now = GetTickCount64();
+    let wp = read_u64(common::OFF_WATCH_PID);
+    let wt = read_u64(common::OFF_WATCH_TICK);
+    let watcher_alive = wp != 0 && now.saturating_sub(wt) <= common::WATCH_ALIVE_MS;
+    REPLACING.load(SeqCst) && !PAUSED.load(SeqCst) && !FALLBACK.load(SeqCst) && wants_dot()
+        && !revoked && watcher_alive && HOTKEY_OK.load(SeqCst) && RAW_OK.load(SeqCst) && !RAW_FAILED.load(SeqCst)
+}
+
+/// Change the dot colour directly over the existing replaced cursors. Never enables replacement.
+fn sync_dot_cursor_color(character: u8) {
+    let pink = character == 0;
+    let _g = REPLACE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if !unsafe { dot_swap_allowed() } || ACTIVE_DOT_PINK.load(SeqCst) == pink {
+        return;
+    }
+    if unsafe { swap_dot_cursor(pink) } {
+        ACTIVE_DOT_PINK.store(pink, SeqCst);
+        log(&format!("dot cursor colour: {} (swapped directly)", if pink { "pink" } else { "orange" }));
+    } else {
+        FALLBACK.store(true, SeqCst);
+        let restored = unsafe { disable_replacement() };
+        if restored {
+            REPLACING.store(false, SeqCst);
+        }
+        log(&format!("dot cursor colour swap failed; fallback normal pointer restored={restored}"));
+    }
 }
 
 /// Restore first and clear `active` only once Windows confirms, so a failed restore leaves
@@ -1447,6 +1549,7 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
         return settings_json(&current_settings());
     }
     let mut pointer: Option<bool> = None;
+    let character_changed: bool;
     let changed: bool;
     let snapshot: Settings;
     {
@@ -1471,8 +1574,21 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
             "theme" => if value == "light" || value == "dark" { s.theme = if value == "light" { 1 } else { 2 }; },
             "app.add" => add_app(&mut s.apps, &value),
             "app.remove" => s.apps.retain(|a| *a != value),
+            "character" => if let Some(i) = CHARACTERS.iter().position(|c| *c == value) { s.character = i as u8; },
+            "punch.style" => if let Some(i) = STYLES.iter().position(|c| *c == value) { s.punch_style = i as u8; },
+            "size.james" => if let Some(i) = size_index(&value) { s.james_size = i; },
+            "size.spider" => if let Some(i) = size_index(&value) { s.spider_size = i; },
+            "james.look" => if let Some(a) = parse_look(&value, 7) { set_look(&mut s.james_look, &a); },
+            "spider.look" => if let Some(a) = parse_look(&value, 9) { set_look(&mut s.spider_look, &a); },
+            "walk.james.lazy" => s.james_walks[0] = flag,
+            "walk.james.ride" => s.james_walks[1] = flag,
+            "walk.james.gallop" => s.james_walks[2] = flag,
+            "walk.spider.walk" => s.spider_walks[0] = flag,
+            "walk.spider.upright" => s.spider_walks[1] = flag,
+            "walk.spider.swing" => s.spider_walks[2] = flag,
             _ => {}
         }
+        character_changed = before.character != s.character;
         // a failed switch-off leaves the setting as it was, but the window still has to be told why
         changed = *s != before || (key == "show.captures" && CAPTURE_FAILED.load(SeqCst));
         if changed {
@@ -1486,6 +1602,9 @@ fn set_setting(app: AppHandle, key: String, value: String) -> String {
         SETTINGS_VER.fetch_add(1, SeqCst);
         if let Some(dot) = pointer {
             set_pointer_mode(dot);
+        }
+        if character_changed {
+            sync_dot_cursor_color(snapshot.character);
         }
         if key == "theme" {
             for label in ["welcome", "update"] {
@@ -1573,6 +1692,9 @@ pub fn run() {
                 .focused(false)
                 .visible(false)
                 .initialization_script(include_str!("bridge.js"))
+                .initialization_script(include_str!("punch_variants.js"))
+                .initialization_script(include_str!("pan_james.js"))
+                .initialization_script(include_str!("spider_monkey.js"))
                 .build()?;
             win.set_position(PhysicalPosition::new(l, t))?;
             win.set_size(PhysicalSize::new(w as u32, h as u32))?;
@@ -1835,9 +1957,11 @@ mod tests {
     #[test]
     fn version_and_update_status_fields() {
         let j = settings_json(&Settings::DEFAULT);
-        assert!(j.contains("\"version\":\"1.3.0\""), "{j}");
+        assert!(j.contains("\"version\":\"1.4.0\""), "{j}");
         assert!(j.contains("\"update.auto\":true"), "{j}");
-        assert_eq!(newer_release("{\"tag_name\": \"v1.4.0\"}"), Some("1.4.0".into()));
+        assert_eq!(newer_release("{\"tag_name\": \"v1.5.0\"}"), Some("1.5.0".into()));
+        assert_eq!(newer_release("{\"tag_name\": \"v1.4.0\"}"), None);
+        assert_eq!(newer_release("{\"tag_name\": \"v1.3.0\"}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.2.0\"}"), None);
         assert_eq!(newer_release("{\"tag_name\": \"v1.1.0\"}"), None);
         assert_eq!(newer_release("{}"), None);

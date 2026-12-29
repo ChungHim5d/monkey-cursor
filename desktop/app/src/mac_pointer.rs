@@ -56,8 +56,31 @@ const SIDE: f64 = 128.0;
 /// captures too. Kept here so windows made later (after a fallback, Pause or Resume) follow it.
 static IN_CAPTURES: AtomicBool = AtomicBool::new(true);
 
+/// Pan & James use the pink dot; the other characters keep Windows' orange.
+static DOT_PINK: AtomicBool = AtomicBool::new(false);
+
 fn capture_sharing() -> NSWindowSharingType {
     if IN_CAPTURES.load(SeqCst) { NSWindowSharingType::ReadOnly } else { NSWindowSharingType::None }
+}
+
+/// Called for the active character: changes only the dot's centre colour, including a dot already drawn.
+pub fn set_dot_pink(pink: bool) {
+    DOT_PINK.store(pink, SeqCst);
+    STATE.with(|s| {
+        if let Ok(mut state) = s.try_borrow_mut() {
+            if let Some(shown) = state.shown.as_mut() {
+                if shown.look == Look::Dot {
+                    if let Some(image) = dot_image() {
+                        shown.view.setImage(Some(&image));
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn dot_centre(pink: bool) -> [u32; 4] {
+    if pink { [234, 76, 134, 255] } else { [201, 90, 18, 255] }
 }
 
 /// Called when the setting changes: updates the pointer window now, if there is one.
@@ -166,8 +189,9 @@ fn screen_away() -> bool {
     }
 }
 
-/// The red dot: white ring, #c95a12 centre, as on Windows, centred in 32x32 points.
+/// The red dot: white ring, #ea4c86 (Pan & James) or #c95a12 centre, centred in 32x32 points.
 fn dot_image() -> Option<Retained<NSImage>> {
+    let centre = dot_centre(DOT_PINK.load(SeqCst));
     unsafe {
         let rep = NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
             NSBitmapImageRep::alloc(), std::ptr::null_mut(), 32, 32, 8, 4, true, false, NSDeviceRGBColorSpace, 32 * 4, 32,
@@ -184,7 +208,7 @@ fn dot_image() -> Option<Retained<NSImage>> {
                     let fy = y as f32 + ((s / 4) as f32 + 0.5) / 4.0 - 16.0;
                     let d = (fx * fx + fy * fy).sqrt();
                     if d <= 5.0 {
-                        let colour = if d <= 3.2 { [201, 90, 18, 255] } else { [255; 4] };
+                        let colour = if d <= 3.2 { centre } else { [255; 4] };
                         for i in 0..4 {
                             sum[i] += colour[i];
                         }
@@ -486,5 +510,11 @@ mod tests {
         IN_CAPTURES.store(false, SeqCst);
         assert_eq!(capture_sharing(), NSWindowSharingType::None);
         IN_CAPTURES.store(true, SeqCst);
+    }
+
+    #[test]
+    fn dot_colour_is_pink_for_james_and_orange_for_others() {
+        assert_eq!(dot_centre(true), [234, 76, 134, 255]);
+        assert_eq!(dot_centre(false), [201, 90, 18, 255]);
     }
 }

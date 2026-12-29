@@ -231,49 +231,98 @@ if [ "$(count)" = 1 ]; then say "PASS a second copy leaves one running"; else sa
 cleanup; sleep 2; choose dot; "$P" move 0 0; open "$APP" --args --settings; sleep 10
 screencapture -x "$OUT/settings.png"
 say "INFO with the settings window open: $(state)"
+if grep -q 'starting 1.4.0' "$LOG"; then say "PASS app reports version 1.4.0"; else say "FAIL app version: $(grep 'starting ' "$LOG" | tail -1)"; fi
 if [ "$("$P" window "Monkey Cursor" | cut -d" " -f3)" = 864 ]; then say "PASS settings open: Punch's overlay is left off the settings window"; else say "FAIL settings open: Punch's overlay covers it ($("$P" window "Monkey Cursor"))"; fi
 set -- $("$P" window "Monkey Cursor"); SX="${1:-0}"; SY="${2:-0}"
 say "INFO modifier keys macOS still holds before clicking settings: $("$P" flags)"
-press() { "$P" moveto $((SX + $1)) $((SY + $2)); sleep 0.5; "$P" click left; sleep 1.5; }
-setting() {  # <name> <x> <y> <expected line in settings.txt>
-  press $2 $3; screencapture -x "$OUT/setting-$1.png"
+# the page is 960x640 CSS drawn at 0.9 zoom in the 864x576 window
+cclick() { "$P" moveto $((SX + ($1 * 9 + 5) / 10)) $((SY + ($2 * 9 + 5) / 10)); sleep 0.5; "$P" click left; sleep 1.5; }
+csetting() {  # <name> <css x> <css y> <expected line in settings.txt>
+  cclick "$2" "$3"; screencapture -x "$OUT/setting-$1.png"
   if grep -qx "$4" "$SETTINGS"; then say "PASS setting $1: $4"; else say "FAIL setting $1: wanted $4, file has: $(tr '\n' ' ' < "$SETTINGS")"; fi
 }
-setting normal-pointer 86 480 pointer=normal
+csetting normal-pointer 167 534 pointer=normal
 if [ "$(state)" = "visible=1 dot=0" ]; then say "PASS normal pointer applies at once"; else say "FAIL normal pointer live: $(state)"; fi
-setting red-dot 86 422 pointer=dot
+csetting red-dot 167 469 pointer=dot
 if [ "$(state)" = "visible=0 dot=1" ]; then say "PASS red dot applies at once"; else say "FAIL red dot live: $(state)"; fi
-setting small 201 451 size=small
-setting large 316 451 size=large
-setting medium 258 451 size=medium
-setting hug-off 411 451 walk.hug=false
-setting drag-off 516 451 walk.drag=false
-setting hug-on 411 451 walk.hug=true
-setting drag-on 516 451 walk.drag=true
-setting carry-off 621 451 walk.carry=false
-setting carry-on 621 451 walk.carry=true
-setting volume-off 815 434 volume=false
-setting volume-on 815 434 volume=true
+# picker: Punch is the default; check Style, size, walks, and all three characters
+csetting style-paper 836 227 punch.style=paper
+csetting style-original 456 227 punch.style=original
+csetting small 384 517 size=small
+csetting large 578 517 size=large
+csetting medium 481 517 size=medium
+csetting hug-off 691 566 walk.hug=false
+csetting drag-off 789 566 walk.drag=false
+csetting hug-on 691 566 walk.hug=true
+csetting drag-on 789 566 walk.drag=true
+csetting carry-off 886 566 walk.carry=false
+csetting carry-on 886 566 walk.carry=true
+cclick 307 73; sleep 1.5
+if grep -qx "character=spider" "$SETTINGS"; then say "PASS picker Next: Spider Monkey"; else say "FAIL picker Next: wanted character=spider, file has: $(tr '\n' ' ' < "$SETTINGS")"; fi
+csetting spider-large 578 517 size.spider=large
+if grep -qx "size=medium" "$SETTINGS"; then say "PASS Spider size saved without changing Punch"; else say "FAIL Spider size changed Punch: $(grep '^size=' "$SETTINGS")"; fi
+csetting spider-walk-off 691 566 walk.spider.walk=false
+csetting spider-walk-on 691 566 walk.spider.walk=true
+cclick 307 73; sleep 1.5
+if grep -qx "character=james" "$SETTINGS"; then say "PASS picker Next: Pan & James"; else say "FAIL picker Next: wanted character=james, file has: $(tr '\n' ' ' < "$SETTINGS")"; fi
+csetting james-small 384 517 size.james=small
+if grep -qx "size.spider=large" "$SETTINGS" && grep -qx "size=medium" "$SETTINGS"; then say "PASS Pan & James size saved independently"; else say "FAIL Pan & James size: $(grep -E '^(size|size\.)' "$SETTINGS" | tr '\n' ' ')"; fi
+csetting james-walk-off 691 566 walk.james.lazy=false
+csetting james-walk-on 691 566 walk.james.lazy=true
+cclick 307 73; sleep 1.5
+if grep -qx "character=punch" "$SETTINGS"; then say "PASS picker Next returns to Punch"; else say "FAIL picker Next loop: wanted character=punch, file has: $(tr '\n' ' ' < "$SETTINGS")"; fi
+cclick 29 73; sleep 1.5
+if grep -qx "character=james" "$SETTINGS"; then say "PASS picker Prev selects Pan & James"; else say "FAIL picker Pan & James: $(tr '\n' ' ' < "$SETTINGS")"; fi
+# Settings sheet: gear opens the new sheet with General, themes, captures and updates
+cclick 878 24; sleep 0.5
+csetting volume-off 818 134 volume=false
+csetting volume-on 818 134 volume=true
 AGENT="$HOME/Library/LaunchAgents/com.monkeycursor.app.plist"
-press 816 477
+cclick 818 174
 if [ -f "$AGENT" ] && plutil -lint "$AGENT" >/dev/null 2>&1; then say "PASS setting start-on: Login Item plist written"; else say "FAIL setting start-on: no valid Login Item plist"; fi
-press 816 477
+cclick 818 174
 if [ ! -f "$AGENT" ]; then say "PASS setting start-off: Login Item plist removed"; else say "FAIL setting start-off: Login Item plist still there"; fi
-press 790 22
-setting dark 695 206 theme=dark
-setting light 538 206 theme=light
-setting present-off 395 192 when.present=false
-setting present-on 395 192 when.present=true
-setting power-off 395 271 when.battery=false
-setting power-on 395 271 when.battery=true
-setting captures-off 560 325 show.captures=false
-setting captures-on 560 325 show.captures=true
-setting update-auto-off 560 464 update.auto=false
-setting update-auto-on 560 464 update.auto=true
-"$P" key 53; sleep 1; press 833 22
+csetting dark 769 292 theme=dark
+csetting light 599 292 theme=light
+csetting present-off 444 175 when.present=false
+csetting present-on 444 175 when.present=true
+csetting power-off 444 262 when.battery=false
+csetting power-on 444 262 when.battery=true
+csetting captures-off 818 433 show.captures=false
+csetting captures-on 818 433 show.captures=true
+csetting update-auto-off 818 586 update.auto=false
+csetting update-auto-on 818 586 update.auto=true
+cclick 843 48
+cclick 926 24
+sleep 1
 if "$P" window "Monkey Cursor" | grep -q " 864 "; then say "FAIL settings close button"; else say "PASS settings close button"; fi
 sleep 2
 if [ "$("$P" window "Monkey Cursor" | cut -d" " -f3)" = 640 ]; then say "PASS Punch's overlay is back after the settings window closes"; else say "FAIL Punch's overlay after settings close ($("$P" window "Monkey Cursor"))"; fi
+
+# ---- Pan & James: pink dot and the wide window during a real drag ----
+"$P" move 0 0; sleep 1.5
+screencapture -x "$OUT/dot-pink.png"
+if d=$("$P" centre "$OUT/dot-pink.png" pink); then say "PASS Pan & James dot is pink: $d"; else say "FAIL Pan & James dot: $d"; fi
+printf '%s\n' '{\rtf1\ansi\deff0 {\fonttbl {\f0 Helvetica;}}\f0\fs48 }' > "$OUT/drag.rtf"
+open -a TextEdit "$OUT/drag.rtf"; sleep 4
+set -- $("$P" window TextEdit); DX=$(( ${1:-0} + ${3:-0} / 3 )); DY=$(( ${2:-0} + ${4:-0} / 2 ))
+set -- $("$P" screen); WIDE_W=$(($1 + 128)); WIDE_H=$(($2 + 128))
+W="$("$P" window "Monkey Cursor")"
+if [ "$(echo "$W" | cut -d' ' -f3)" = 640 ]; then say "PASS Pan & James normal window is the 640x640 small one"; else say "FAIL Pan & James normal window: $W"; fi
+"$P" drag $DX $DY $((DX + 400)) $((DY + 120)) 24 3 & dw=$!
+sleep 1.5
+W="$("$P" window "Monkey Cursor")"; set -- $W
+if [ "${3:-0}" = "$WIDE_W" ] && [ "${4:-0}" = "$WIDE_H" ]; then say "PASS Pan & James drag shows the wide window ($W)"; else say "FAIL Pan & James wide drag window: $W, wanted $WIDE_W x $WIDE_H"; fi
+screencapture -x "$OUT/wide-drag.png"
+sleep 0.5
+if grep -q "wide drag on" "$LOG"; then say "PASS wide drag logged"; else say "FAIL wide drag not logged"; fi
+wait $dw
+sleep 2
+W="$("$P" window "Monkey Cursor")"
+if [ "$(echo "$W" | cut -d' ' -f3)" = 640 ]; then say "PASS Pan & James drag end returns to the small window"; else say "FAIL Pan & James window after drag: $W"; fi
+screencapture -x "$OUT/dot-pink-after.png"
+if d=$("$P" centre "$OUT/dot-pink-after.png" pink); then say "PASS Pan & James dot still pink after drag: $d"; else say "FAIL Pan & James dot after drag: $d"; fi
+killall TextEdit 2>/dev/null
 fi
 
 if [ "$PART" = captures ]; then
@@ -294,12 +343,12 @@ screencapture -x "$OUT/cap-on-dot.png"
 if d=$("$P" centre "$OUT/cap-on-dot.png"); then say "PASS capture ON: red dot in screenshot: $d"; else say "FAIL capture ON: red dot missing: $d"; fi
 # open the settings sheet, toggle OFF: excluded at once, still on screen
 press 790 22
-press 560 325; "$P" moveto $PX $PY; sleep 1
+press 736 389; "$P" moveto $PX $PY; sleep 1
 screencapture -x "$OUT/cap-off-toggle.png"
 if "$P" centre "$OUT/cap-off-toggle.png" >/dev/null; then say "FAIL capture OFF toggle: red dot still in screenshot"; else say "PASS capture OFF toggle: red dot left out of screenshot"; fi
 if [ "$(state)" = "visible=0 dot=1" ] && grep -qx "show.captures=false" "$SETTINGS"; then say "PASS capture OFF toggle: red dot still on screen, setting saved"; else say "FAIL capture OFF toggle: $(state) $(grep captures "$SETTINGS" 2>/dev/null)"; fi
 # toggle back ON: returns at once
-press 560 325; "$P" moveto $PX $PY; sleep 1
+press 736 389; "$P" moveto $PX $PY; sleep 1
 screencapture -x "$OUT/cap-on-toggle.png"
 if d=$("$P" centre "$OUT/cap-on-toggle.png"); then say "PASS capture ON toggle: red dot back in screenshot: $d"; else say "FAIL capture ON toggle: red dot missing: $d"; fi
 # close Settings: Punch returns on screen and ON puts him back in the capture
@@ -307,7 +356,7 @@ if d=$("$P" centre "$OUT/cap-on-toggle.png"); then say "PASS capture ON toggle: 
 set -- $("$P" window "Monkey Cursor"); BX="${1:-0}"; BY="${2:-0}"
 if [ "${3:-0}" = 640 ]; then say "PASS captures: Punch overlay back on screen after settings closes"; else say "FAIL captures: Punch overlay after close ($("$P" window "Monkey Cursor"))"; fi
 screencapture -x "$OUT/cap-on-punch.png"
-n=$("$P" orange "$OUT/cap-on-punch.png" $BX $BY 640 560)
+n=$("$P" orange "$OUT/cap-on-punch.png" $BX $BY 640 640)
 if [ "$n" -gt 500 ]; then say "PASS capture ON: Punch in screenshot (orange_pixels=$n)"; else say "FAIL capture ON: Punch missing from screenshot (orange_pixels=$n)"; fi
 # 2) startup with the switch OFF: overlay and red dot both left out, both still on screen
 cleanup; sleep 2; mkdir -p "$(dirname "$SETTINGS")"; printf 'pointer=dot\nshow.captures=false\n' > "$SETTINGS"; "$P" move $PX $PY; open "$APP"; sleep 7
@@ -316,7 +365,7 @@ s="$(state)"; set -- $("$P" window "Monkey Cursor"); BX="${1:-0}"; BY="${2:-0}"
 if [ "$s" = "visible=0 dot=1" ] && [ "${3:-0}" = 640 ]; then say "PASS capture OFF start: overlay and red dot window on screen"; else say "FAIL capture OFF start: $s window=$("$P" window "Monkey Cursor")"; fi
 screencapture -x "$OUT/cap-off-punch.png"
 if "$P" centre "$OUT/cap-off-punch.png" >/dev/null; then say "FAIL capture OFF start: red dot still in screenshot"; else say "PASS capture OFF start: red dot left out of screenshot"; fi
-n=$("$P" orange "$OUT/cap-off-punch.png" $BX $BY 640 560)
+n=$("$P" orange "$OUT/cap-off-punch.png" $BX $BY 640 640)
 if [ "$n" -le 100 ]; then say "PASS capture OFF start: Punch left out of screenshot (orange_pixels=$n; a few Dock pixels can fall in the window box)"; else say "FAIL capture OFF start: Punch still in screenshot (orange_pixels=$n)"; fi
 # 3) copied cursor (I-beam) over white text: OFF leaves it out, ON includes it
 open -a TextEdit "$OUT/captures.rtf"; sleep 6

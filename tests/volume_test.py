@@ -221,12 +221,23 @@ def check_visual():
               and any(covered(f) for f in r["frames"][72:86]), f"words_on_mute={f['words']} starts={r['starts']}")
 
         for say, words in ((1, up), (-1, down)):
-            r = run([[0, say], [1.3, say]], speed=230, stop=1.35)
+            # One call while moving lets Original reach its approved seated call after stopping;
+            # a repeated call ends on the quiet timer while fast movement is still decelerating.
+            r = run([[0, say]], length=4, speed=230, stop=1.35)
             fs = r["frames"]
             moving = [f for f in fs if 1.15 <= f["t"] < 1.35]
-            check(f"moving words and then sit ({say})", all(words(f) and f["gap"] < 30 for f in moving)
-                  and any(words(f) and seated(f) for f in fs[90:125]) and fs[-1]["gap"] < .05,
-                  f"moving_gap_px={max(f['gap'] for f in moving):.2f} final_gap_px={fs[-1]['gap']:.3f}")
+            calling = [f for f in fs if f["t"] >= 1.35 and words(f) and seated(f)]
+            final = fs[-1]
+            good = (r["starts"] == 1 and len(moving) > 0 and len(calling) > 0
+                    and all(words(f) and f["gap"] < 30 for f in moving)
+                    and all(f["gap"] < 1 for f in calling)
+                    and final["gap"] < .05 and not final["words"]
+                    and final["call"] < .05 and final["down"] < .05)
+            check(f"moving words and then sit ({say})", good,
+                  f"starts={r['starts']} moving_gap_px={max(f['gap'] for f in moving):.2f} "
+                  f"seated_call_frames={len(calling)} seated_gap_px={max((f['gap'] for f in calling), default=float('inf')):.3f} "
+                  f"final_gap_px={final['gap']:.3f} final_call={final['call']:.2f} final_down={final['down']:.2f} "
+                  f"final_words={final['words']}")
 
         for stop in (1.7, 2.2):
             r = run([[0, 0]], length=4, speed=210, stop=stop)
