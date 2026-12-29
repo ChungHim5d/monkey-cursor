@@ -320,9 +320,11 @@ wait $dw
 sleep 2
 W="$("$P" window "Monkey Cursor")"
 if [ "$(echo "$W" | cut -d' ' -f3)" = 640 ]; then say "PASS Pan & James drag end returns to the small window"; else say "FAIL Pan & James window after drag: $W"; fi
+# red-dot mode shows the native I-beam over text, so leave TextEdit before checking the pink dot again
+killall TextEdit 2>/dev/null
+"$P" move 0 0; sleep 1.5
 screencapture -x "$OUT/dot-pink-after.png"
 if d=$("$P" centre "$OUT/dot-pink-after.png" pink); then say "PASS Pan & James dot still pink after drag: $d"; else say "FAIL Pan & James dot after drag: $d"; fi
-killall TextEdit 2>/dev/null
 fi
 
 if [ "$PART" = captures ]; then
