@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.3.0-c95a12" alt="Version 1.3.0"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/version-1.4.0-c95a12" alt="Version 1.4.0"></a>
   <img src="https://img.shields.io/badge/platform-Windows-0078D6" alt="Platform: Windows">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-24C8DB" alt="Built with Rust and Tauri 2">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-3f7d3a" alt="Licence: MIT"></a>
@@ -51,11 +51,21 @@ I made Monkey Cursor for fun and to learn. The code and drawings here are my pro
 | Wait for Windows to load | Jogs inside the loading ring |
 | Stop for a while | Sleeps on his toy, then yawns when you come back |
 
+## Characters and styles
+
+Open **Settings** to choose a character with the arrows on either side of the name:
+
+- **Punch** is the default, in three styles: **Original**, **New**, and **Paper**. Punch has the Hug, Drag and Carry walks.
+- **Pan & James** lets you change Pan's face, mouth, ears, eyes, hair, skin and fur. James himself stays the same. Pan has Won’t walk, Ride and Gallop walks.
+- **Spider Monkey** lets you change the type, face, face colour, mouth, ears, eyes, eye colour, hair and fur. Spider Monkey has the Walk, Upright and Swing walks.
+
+Each character keeps its own size, look and walk switches. **Surprise me** picks a random look for the current character, and **Back to default** resets it. All three follow the pointer and react to clicks, dragging, scrolling, volume and loading; the red dot is pink for Pan & James.
+
 ## Install
 
 ### Windows
 
-1. Download `Monkey-Cursor-Setup-1.3.0.exe` from the [latest release](../../releases/latest).
+1. Download `Monkey-Cursor-Setup-1.4.0.exe` from the [latest release](../../releases/latest).
 2. Run it. It installs for your account only, with no administrator prompt.
 3. Press **Start** in the welcome window.
 
@@ -67,7 +77,7 @@ I made Monkey Cursor for fun and to learn. The code and drawings here are my pro
 
 ### Mac
 
-1. Download `Monkey-Cursor-1.3.0-universal.dmg` from the [latest release](../../releases/latest). It covers both Intel and Apple-chip Macs.
+1. Download `Monkey-Cursor-1.4.0-universal.dmg` from the [latest release](../../releases/latest). It covers both Intel and Apple-chip Macs.
 2. Open the DMG and drag **Monkey Cursor** to Applications.
 3. This build is not notarized by Apple. The first time you open it, macOS blocks it; go to **System Settings → Privacy & Security** and choose **Open Anyway**.
 
@@ -90,13 +100,14 @@ Click Punch's face near the clock to open his menu. If you can't see him, click 
 
 | Setting | Choices |
 |---|---|
-| **Pointer** | **Red dot:** Punch replaces your arrow, and the dot marks where you click. **My normal pointer:** your arrow stays and Punch follows beside it. |
-| **Size** | Small, Medium or Large |
-| **Walks** | Hug, Drag, Carry, or any mix |
-| **Volume reactions** | On or off |
-| **Start with the computer** | Off unless you turn it on |
+| **Character** | **Punch** (Original, New or Paper), **Pan & James**, or **Spider Monkey** |
+| **Pointer** | **Red dot:** your character replaces your arrow, and the dot marks where you click. **My normal pointer:** your arrow stays and your character follows beside it. |
+| **Size** | Small, Medium or Large, kept separately for each character |
+| **Walks** | Each character has its own walk switches |
+| **Volume reactions** | On or off, in the Settings sheet behind the gear |
+| **Start with the computer** | Off unless you turn it on, in the Settings sheet behind the gear |
 | **Theme** | Light or Dark |
-| **Show Punch in screenshots and recordings** | On unless you turn it off. Off: you still see him, but he is left out of the picture |
+| **Show your character in screenshots and recordings** | On unless you turn it off. Off: you still see them, but they are left out of the picture |
 | **Check for updates** | Shows the version number and whether a newer version exists. **Check for updates when Monkey Cursor starts** is on unless you turn it off |
 
 ### Use my normal pointer when…
@@ -123,7 +134,7 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 - No account, adverts, analytics or tracking.
 - Monkey Cursor notices mouse movement, buttons and scrolling only to animate Punch. It does not save or send them.
 - For **Use my normal pointer when…** it checks which app is in front, whether that app fills the screen, and Windows' battery saver and presentation signals. It never reads window titles, the screen or web pages. Only the names of the apps you choose are saved.
-- **Show Punch in screenshots and recordings** off asks Windows to leave Punch's own window out of captures. It is there to keep your pictures tidy. It is not a security or privacy feature: a camera, or software that reads the screen another way, can still see him.
+- **Show your character in screenshots and recordings** off asks Windows to leave the character's own window out of captures. It is there to keep your pictures tidy. It is not a security or privacy feature: a camera, or software that reads the screen another way, can still see them.
 - With **Typing** on, it notices that a key moved, never which one. With Typing off it does not listen to what you type in other apps.
 - It makes one kind of request itself: at startup, it asks GitHub whether a newer version exists. It never downloads or installs an update by itself.
 - Your settings are kept in `%APPDATA%\MonkeyCursor\settings.txt`. They stay there after you uninstall, and you can delete them.
@@ -139,12 +150,9 @@ While one of these applies, Punch takes a break just as with **Pause**. He comes
 - The red dot is the Windows pointer, not part of Punch's window, so that switch does not affect it. Screenshots usually leave the pointer out; screen recordings usually include it.
 - There are no switches for full-screen video, full-screen games, screen sharing or screen recording, because Windows gives no dependable sign of them. Use **Pause**, or add the app under **Using apps I choose**.
 - Battery saver and Windows presentation mode have not been tested switched on.
+- On Mac, the new characters use more CPU than Punch did in 1.3.0.
 
 Found something else? [Open an issue](../../issues) and say what you were doing when it happened.
-
-## Coming next
-
-- A Mac version.
 
 ## For developers
 
